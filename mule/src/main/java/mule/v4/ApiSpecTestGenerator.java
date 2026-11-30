@@ -44,6 +44,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static mule.common.apispec.ApiTypeGenerator.stringLiteral;
+
 /**
  * Writes the tests that check the APIkit services of a migrated project against their specs. The spec's examples
  * must fit the generated records, and a service must answer as APIkit's scaffolded error handlers do: 400 to a
@@ -326,12 +328,14 @@ public final class ApiSpecTestGenerator {
                     .orElse("1");
         }
 
-        // A value the spec accepts for the parameter: its example, or one its type and constraints allow
+        // A value the spec accepts for the parameter: its example, or one its type and constraints allow. An example
+        // outside an enum is skipped, since the generated service rejects it
         private Optional<String> parameterValue(ApiSpec.Parameter param) {
-            if (param.example().isPresent()) {
-                return param.example();
-            }
-            return valueOf(resolve(param.type(), new HashSet<>()));
+            ApiType type = resolve(param.type(), new HashSet<>());
+            return param.example()
+                    .filter(example -> !(type instanceof ApiType.StringEnum stringEnum)
+                            || stringEnum.values().contains(example))
+                    .or(() -> valueOf(type));
         }
 
         private Optional<String> valueOf(ApiType type) {
@@ -398,9 +402,5 @@ public final class ApiSpecTestGenerator {
 
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    private static String stringLiteral(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

@@ -266,9 +266,11 @@ final class OpenApiSpecReader {
             List<ApiType> members = alternatives.stream().map(OpenApiSpecReader::toApiType).toList();
             return members.size() == 1 ? members.get(0) : new ApiType.Union(members);
         }
-        if (schema.getEnum() != null && !schema.getEnum().isEmpty()
-                && (schema.getType() == null || "string".equals(schema.getType()))) {
-            return new ApiType.StringEnum(schema.getEnum().stream().map(String::valueOf).toList());
+        // A null entry of a nullable enum allows a missing value, not the text "null"
+        List<String> enumValues = schema.getEnum() == null ? List.of()
+                : ((List<?>) schema.getEnum()).stream().filter(Objects::nonNull).map(String::valueOf).toList();
+        if (!enumValues.isEmpty() && (schema.getType() == null || "string".equals(schema.getType()))) {
+            return new ApiType.StringEnum(enumValues);
         }
         String type = schema.getType();
         if (type == null) {

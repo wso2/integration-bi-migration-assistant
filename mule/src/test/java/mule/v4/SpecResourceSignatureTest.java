@@ -107,6 +107,23 @@ public class SpecResourceSignatureTest {
     }
 
     @Test
+    public void testNarrowsEnumParams() {
+        ApiType status = new ApiType.StringEnum(List.of("NEW", "SHIPPED"));
+        Map<String, ApiType> types = Map.of("Status", status);
+        Operation operation = operation("/orders/{kind}", List.of(param("kind", status, true)),
+                List.of(param("status", new ApiType.Ref("Status"), false),
+                        param("tags", new ApiType.Array(status, Constraints.NONE), false),
+                        param("quoted", new ApiType.StringEnum(List.of("a\"b", "c\nd\u0001")), true)),
+                List.of(param("mode", status, true)), Map.of());
+
+        SpecResourceSignature signature = of(operation, types, Optional.empty());
+        Assert.assertEquals(signature.resourcePath(), "orders/[string kind]");
+        Assert.assertEquals(rendered(signature), List.of("(\"NEW\"|\"SHIPPED\")? status",
+                "(\"NEW\"|\"SHIPPED\")[]? tags", "(\"a\\\"b\"|\"c\\nd\\u{1}\") quoted",
+                "@http:Header (\"NEW\"|\"SHIPPED\") mode", "http:Request request"));
+    }
+
+    @Test
     public void testRootPathAndUnsupportedTemplates() {
         Assert.assertEquals(of(operation("/", List.of(), List.of(), List.of(), Map.of()), Map.of(), Optional.empty())
                 .resourcePath(), ".");
@@ -142,7 +159,7 @@ public class SpecResourceSignatureTest {
                 "@http:Query {name: \"page-size\"} int? pageSize",
                 "string[] tags",
                 "boolean? expand",
-                "string status",
+                "(\"NEW\"|\"SHIPPED\") status",
                 "string? filter",
                 "@http:Query {name: \"type\"} string? 'type",
                 "@http:Query {name: \"request\"} string? requestQuery",
