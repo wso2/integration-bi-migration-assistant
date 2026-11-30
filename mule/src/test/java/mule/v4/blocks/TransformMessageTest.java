@@ -58,6 +58,12 @@ public class TransformMessageTest extends AbstractBlockTest {
                 "transform-message/transform_message_with_optional_header.bal");
     }
 
+    @Test
+    public void testTransformMessageWithHeaderInStringContext() {
+        testMule4ToBal("transform-message/transform_message_with_header_in_string_context.xml",
+                "transform-message/transform_message_with_header_in_string_context.bal");
+    }
+
     @Test(enabled = false)
     public void testTransformMessageWithUnsupportedComponents() {
         testMule4ToBal("transform-message/transform_message_with_unsupported_components.xml",
