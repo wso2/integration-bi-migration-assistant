@@ -427,9 +427,11 @@ public class MuleConfigConverter {
     }
 
     private static String logMessageSerializationExpr(String varName, String outputType) {
-        // `toJsonString` is only defined on `anydata`. A script whose output directive maps to `any`
-        // (application/dw, application/java, application/csv, or no directive at all) has to use `toString`.
-        return DWUtils.BAL_ANY_TYPE.equals(outputType) ? varName + ".toString()" : varName + ".toJsonString()";
+        // Mule logs untyped output (application/dw, application/java, application/csv, or no directive at all)
+        // in its plain form, so a string must not be quoted the way `toJsonString` quotes it.
+        return DWUtils.BAL_ANYDATA_TYPE_NAME.equals(outputType)
+                ? varName + ".toString()"
+                : varName + ".toJsonString()";
     }
 
     private static String getBallerinaLogFunction(LogLevel logLevel) {

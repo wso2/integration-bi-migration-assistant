@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/anypoint-mq http://www.mulesoft.org/schema/mule/anypoint-mq/current/mule-anypoint-mq.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <anypoint-mq:config name="mq_config" doc:name="Anypoint MQ Config">
+        <anypoint-mq:connection clientId="mq-client" clientSecret="mq-secret" />
+    </anypoint-mq:config>
+    <flow name="mqPublishFlow">
+        <ee:transform doc:name="Set source API">
+            <ee:variables>
+                <ee:set-variable variableName="sourceApi"><![CDATA[%dw 2.0
+output application/java
+---
+"orders-api"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <anypoint-mq:publish doc:name="publish mq" config-ref="mq_config" destination="destinationQueue">
+            <anypoint-mq:properties><![CDATA[#[output application/java
+---
+{
+	"source_api" : vars.sourceApi
+}]]]></anypoint-mq:properties>
+        </anypoint-mq:publish>
+    </flow>
+</mule>
