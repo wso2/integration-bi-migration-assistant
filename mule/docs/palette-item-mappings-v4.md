@@ -9089,6 +9089,9 @@ output application/json
     region: upper(attributes.headers.region),
     channel: lower attributes.headers.channel,
     regionLabel: upper(attributes.headers.region) ++ "-x",
+    nestedRegion: upper(lower(attributes.headers.region)),
+    nestedRegionLabel: upper(lower(attributes.headers.region)) ++ "-x",
+    nameText: attributes.headers.name as String,
     page: attributes.headers.page as Number default 1,
     name: attributes.headers.name as String default "x",
     token: attributes.headers.token
@@ -9143,8 +9146,11 @@ public function transformMessage(Context ctx) returns json|error => {
     "region": (let string? _var_0 = check ((<http:Request>ctx.attributes.request).hasHeader("region") ? (<http:Request>ctx.attributes.request).getHeader("region") : ()) in _var_0 is () ? () : _var_0.toUpperAscii()),
     "channel": (let string? _var_1 = check ((<http:Request>ctx.attributes.request).hasHeader("channel") ? (<http:Request>ctx.attributes.request).getHeader("channel") : ()) in _var_1 is () ? () : _var_1.toLowerAscii()),
     "regionLabel": (check (<http:Request>ctx.attributes.request).getHeader("region")).toUpperAscii() + "-x",
-    "page": (let string? _var_2 = check ((<http:Request>ctx.attributes.request).hasHeader("page") ? (<http:Request>ctx.attributes.request).getHeader("page") : ()) in _var_2 is () ? () : check int:fromString(_var_2)) ?: 1,
-    "name": (let string? _var_3 = check ((<http:Request>ctx.attributes.request).hasHeader("name") ? (<http:Request>ctx.attributes.request).getHeader("name") : ()) in _var_3 is () ? () : _var_3.toString()) ?: "x",
+    "nestedRegion": (let string? _var_2 = check ((<http:Request>ctx.attributes.request).hasHeader("region") ? (<http:Request>ctx.attributes.request).getHeader("region") : ()) in _var_2 is () ? () : _var_2.toLowerAscii().toUpperAscii()),
+    "nestedRegionLabel": (check (<http:Request>ctx.attributes.request).getHeader("region")).toLowerAscii().toUpperAscii() + "-x",
+    "nameText": (check (<http:Request>ctx.attributes.request).getHeader("name")).toString(),
+    "page": (let string? _var_3 = check ((<http:Request>ctx.attributes.request).hasHeader("page") ? (<http:Request>ctx.attributes.request).getHeader("page") : ()) in _var_3 is () ? () : check int:fromString(_var_3)) ?: 1,
+    "name": (let string? _var_4 = check ((<http:Request>ctx.attributes.request).hasHeader("name") ? (<http:Request>ctx.attributes.request).getHeader("name") : ()) in _var_4 is () ? () : _var_4.toString()) ?: "x",
     "token": check ((<http:Request>ctx.attributes.request).hasHeader("token") ? (<http:Request>ctx.attributes.request).getHeader("token") : ())
 };
 

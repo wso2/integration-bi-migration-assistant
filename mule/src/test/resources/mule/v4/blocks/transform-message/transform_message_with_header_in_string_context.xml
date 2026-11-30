@@ -23,6 +23,9 @@ output application/json
     region: upper(attributes.headers.region),
     channel: lower attributes.headers.channel,
     regionLabel: upper(attributes.headers.region) ++ "-x",
+    nestedRegion: upper(lower(attributes.headers.region)),
+    nestedRegionLabel: upper(lower(attributes.headers.region)) ++ "-x",
+    nameText: attributes.headers.name as String,
     page: attributes.headers.page as Number default 1,
     name: attributes.headers.name as String default "x",
     token: attributes.headers.token

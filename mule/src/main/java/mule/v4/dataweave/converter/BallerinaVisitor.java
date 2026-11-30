@@ -903,18 +903,38 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
 
     // Mule fails at runtime only when the value is actually null, which getHeader matches by failing only when missing
     private void visitRequiringValue(ParserRuleContext operand) {
-        caseConversionOperand(unwrapSingleChildren(operand)).or(() -> Optional.of(operand))
-                .flatMap(BallerinaVisitor::nilableHeaderSelector)
-                .ifPresent(dwContext.valueRequiredSelectors::add);
+        headerCaseChain(operand).map(HeaderCaseChain::header).ifPresent(dwContext.valueRequiredSelectors::add);
         visit(operand);
     }
 
-    private static Optional<ParserRuleContext> caseConversionOperand(ParseTree node) {
+    private record CaseConversion(ParserRuleContext operand, String methodName, DWConstruct construct) {
+    }
+
+    private record HeaderCaseChain(DataWeaveParser.SelectorExpressionWrapperContext header,
+                                   List<CaseConversion> conversions) {
+    }
+
+    private static Optional<HeaderCaseChain> headerCaseChain(ParserRuleContext operand) {
+        List<CaseConversion> conversions = new ArrayList<>();
+        ParserRuleContext node = operand;
+        Optional<CaseConversion> conversion;
+        while ((conversion = caseConversion(unwrapSingleChildren(node))).isPresent()) {
+            conversions.addFirst(conversion.get());
+            node = conversion.get().operand();
+        }
+        return nilableHeaderSelector(node).map(header -> new HeaderCaseChain(header, conversions));
+    }
+
+    private static Optional<CaseConversion> caseConversion(ParseTree node) {
         return switch (node) {
-            case DataWeaveParser.UpperExpressionContext upper -> Optional.of(upper.expression());
-            case DataWeaveParser.UpperExpressionWithParenthesesContext upper -> Optional.of(upper.expression());
-            case DataWeaveParser.LowerExpressionContext lower -> Optional.of(lower.expression());
-            case DataWeaveParser.LowerExpressionWithParenthesesContext lower -> Optional.of(lower.expression());
+            case DataWeaveParser.UpperExpressionContext upper ->
+                    Optional.of(new CaseConversion(upper.expression(), "toUpperAscii", DWConstruct.UPPER));
+            case DataWeaveParser.UpperExpressionWithParenthesesContext upper ->
+                    Optional.of(new CaseConversion(upper.expression(), "toUpperAscii", DWConstruct.UPPER));
+            case DataWeaveParser.LowerExpressionContext lower ->
+                    Optional.of(new CaseConversion(lower.expression(), "toLowerAscii", DWConstruct.LOWER));
+            case DataWeaveParser.LowerExpressionWithParenthesesContext lower ->
+                    Optional.of(new CaseConversion(lower.expression(), "toLowerAscii", DWConstruct.LOWER));
             default -> Optional.empty();
         };
     }
@@ -1162,7 +1182,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
                                 .append("(").append(expression).append(", ")
                                 .append(ctx.formatOption().STRING().getText()).append(")");
                     } else {
-                        this.dwContext.currentScriptContext.exprBuilder.append(expression).append(".toString()");
+                        this.dwContext.append(methodReceiver(expression)).append(".toString()");
                     }
                 } else if (this.dwContext.currentScriptContext.currentType.equals(DWUtils.IDENTIFIER)) {
                     if (ctx.formatOption() != null) {
@@ -1180,10 +1200,10 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
                         this.dwContext.currentScriptContext.exprBuilder.append("string:join(").append(expression)
                                 .append(", ").append(ctx.formatOption().STRING().getText()).append(")");
                     } else {
-                        this.dwContext.currentScriptContext.exprBuilder.append(expression).append(".toString()");
+                        this.dwContext.append(methodReceiver(expression)).append(".toString()");
                     }
                 } else {
-                    this.dwContext.currentScriptContext.exprBuilder.append(expression).append(".toString()");
+                    this.dwContext.append(methodReceiver(expression)).append(".toString()");
                 }
                 break;
             case "int":
@@ -1205,7 +1225,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
                         this.dwContext.currentScriptContext.containsCheck = true;
                     }
                 } else {
-                    this.dwContext.currentScriptContext.exprBuilder.append(expression).append(".intValue()");
+                    this.dwContext.append(methodReceiver(expression)).append(".intValue()");
                 }
                 break;
             case "time:Civil":
@@ -1233,6 +1253,11 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         }
     }
 
+    // Without parentheses, check would apply to the method call's result instead of the operand's error
+    private static String methodReceiver(String expression) {
+        return expression.startsWith("check ") ? "(" + expression + ")" : expression;
+    }
+
     private void appendEnsureType(String expression, String balType) {
         this.dwContext.append(DWUtils.parenthesisNeeded(expression) ? "(" + expression + ")" : expression)
                 .append(".ensureType(").append(balType).append(")");
@@ -1255,18 +1280,24 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
 
     // DataWeave's upper and lower return null for null, so a missing header stays () unless the caller needs a value
     private boolean appendHeaderStringCall(DataWeaveParser.ExpressionContext operand, String methodName) {
-        Optional<DataWeaveParser.SelectorExpressionWrapperContext> header = nilableHeaderSelector(operand);
-        if (header.isEmpty()) {
+        Optional<HeaderCaseChain> chain = headerCaseChain(operand);
+        if (chain.isEmpty()) {
             return false;
         }
-        visit(operand);
-        if (dwContext.valueRequiredSelectors.contains(header.get())) {
-            dwContext.append("(%s).%s()".formatted(dwContext.getExpression(), methodName));
+        StringBuilder calls = new StringBuilder();
+        for (CaseConversion conversion : chain.get().conversions()) {
+            calls.append(".").append(conversion.methodName()).append("()");
+            stats.record(conversion.construct(), true);
+        }
+        calls.append(".").append(methodName).append("()");
+        visit(chain.get().header());
+        if (dwContext.valueRequiredSelectors.contains(chain.get().header())) {
+            dwContext.append("(%s)%s".formatted(dwContext.getExpression(), calls));
             return true;
         }
         String varName = DWUtils.VAR_PREFIX + varCount++;
-        dwContext.append("(let string? %1$s = %2$s in %1$s is () ? () : %1$s.%3$s())"
-                .formatted(varName, dwContext.getExpression(), methodName));
+        dwContext.append("(let string? %1$s = %2$s in %1$s is () ? () : %1$s%3$s)"
+                .formatted(varName, dwContext.getExpression(), calls));
         return true;
     }
 
