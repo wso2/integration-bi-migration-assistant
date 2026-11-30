@@ -195,8 +195,8 @@ public final class BICodeConverter {
 
         List<BallerinaModel.Import> combinedImports = Stream.concat(doc.imports().stream(), imports.stream()).toList();
         return new BallerinaModel.TextDocument(doc.documentName(), combinedImports, doc.moduleTypeDefs(),
-                doc.moduleVars(), doc.listeners(), doc.services(), doc.functions(), doc.Comments(), doc.intrinsics(),
-                doc.astNodes());
+                doc.moduleVars(), doc.listeners(), doc.services(), doc.classDefs(), doc.functions(), doc.Comments(),
+                doc.intrinsics(), doc.astNodes());
     }
 
     private static Stream<Token> tokens(Node node) {
@@ -265,12 +265,13 @@ public final class BICodeConverter {
         List<BallerinaModel.ModuleVar> moduleVars = mergeList(doc1.moduleVars(), doc2.moduleVars());
         List<BallerinaModel.Listener> listeners = mergeList(doc1.listeners(), doc2.listeners());
         List<BallerinaModel.Service> services = mergeList(doc1.services(), doc2.services());
+        List<BallerinaModel.ClassDef> classDefs = mergeList(doc1.classDefs(), doc2.classDefs());
         List<BallerinaModel.Function> functions = mergeList(doc1.functions(), doc2.functions());
         List<String> comments = mergeList(doc1.Comments(), doc2.Comments());
         List<String> intrinsics = mergeList(doc1.intrinsics(), doc2.intrinsics());
         List<ModuleMemberDeclarationNode> astNodes = mergeList(doc1.astNodes(), doc2.astNodes());
         return new BallerinaModel.TextDocument(doc1.documentName(), imports, moduleTypeDefs, moduleVars,
-                listeners, services, functions, comments, intrinsics, astNodes);
+                listeners, services, classDefs, functions, comments, intrinsics, astNodes);
     }
 
     private <E> List<E> mergeList(List<E> list1, List<E> list2) {
