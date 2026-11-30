@@ -102,9 +102,10 @@ public class SpecResourceSignatureTest {
 
         SpecResourceSignature signature = of(operation, Map.of(), Optional.empty());
         Assert.assertEquals(signature.resourcePath(), "orders/[string orderId]/items/[int itemId]/fraud\\-risk/"
-                + "[string 'type]/[(\"true\"|\"false\") active]");
+                + "[string 'type]/[string active]");
         Assert.assertEquals(signature.uriParamsInit(), Optional.of(
                 "{\"order-id\": orderId, \"itemId\": itemId.toString(), \"type\": 'type, active}"));
+        Assert.assertEquals(signature.booleanPathParams(), List.of("active"));
     }
 
     @Test

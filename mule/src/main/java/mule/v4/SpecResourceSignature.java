@@ -48,9 +48,11 @@ import static mule.v4.ConversionUtils.convertToBalIdentifier;
  * @param parameters    query, header and payload parameters, followed by the request parameter
  * @param uriParamsInit mapping constructor for the {@code uriParams} attribute, keyed by spec parameter name
  * @param payloadRef    name of the payload parameter, when the operation's request body is bound to one
+ * @param booleanPathParams path parameters of a boolean type, bound as strings, which the resource body must
+ *                          reject as a bad request unless they are {@code true} or {@code false}
  */
 public record SpecResourceSignature(String resourcePath, List<Parameter> parameters, Optional<String> uriParamsInit,
-                                    Optional<String> payloadRef) {
+                                    Optional<String> payloadRef, List<String> booleanPathParams) {
 
     private static final String PAYLOAD_NAME = "payload";
     private static final String BOOLEAN_LITERALS = "(\"true\"|\"false\")";
@@ -59,7 +61,9 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
 
     public SpecResourceSignature {
         assert resourcePath != null && parameters != null && uriParamsInit != null && payloadRef != null;
+        assert booleanPathParams != null;
         parameters = List.copyOf(parameters);
+        booleanPathParams = List.copyOf(booleanPathParams);
     }
 
     /**
@@ -86,6 +90,7 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
         operation.uriParams().forEach(param -> uriParamsByName.put(param.name(), param));
         List<String> segments = new ArrayList<>();
         Map<String, String> uriParamsInit = new LinkedHashMap<>();
+        List<String> booleanPathParams = new ArrayList<>();
         for (String segment : operation.path().split("/")) {
             if (segment.isEmpty()) {
                 continue;
@@ -98,13 +103,19 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
                 return Optional.empty();
             }
             String specName = segment.substring(1, segment.length() - 1);
-            String type = Optional.ofNullable(uriParamsByName.get(specName))
-                    .map(param -> valueScalarType(param.type(), types))
+            String scalarType = Optional.ofNullable(uriParamsByName.get(specName))
+                    .flatMap(param -> scalarType(param.type(), types))
                     .orElse("string");
             String name = uniqueName(variableName(specName), "Param", usedNames);
+            // Dispatch answers a value outside a ("true"|"false") segment as not found, where APIkit rejects it
+            // as a bad request, so the segment is a string that the resource body checks
+            boolean isBoolean = scalarType.equals("boolean");
+            if (isBoolean) {
+                booleanPathParams.add(name);
+            }
+            String type = isBoolean ? "string" : scalarType;
             segments.add("[%s %s]".formatted(type, name));
-            uriParamsInit.put(specName,
-                    type.equals("string") || type.equals(BOOLEAN_LITERALS) ? name : name + ".toString()");
+            uriParamsInit.put(specName, type.equals("string") ? name : name + ".toString()");
         }
 
         List<Parameter> parameters = new ArrayList<>();
@@ -120,7 +131,7 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
         return Optional.of(new SpecResourceSignature(segments.isEmpty() ? "." : String.join("/", segments),
                 parameters,
                 uriParamsInit.isEmpty() ? Optional.empty() : Optional.of(mappingConstructor(uriParamsInit)),
-                payloadName));
+                payloadName, booleanPathParams));
     }
 
     private static Optional<String> payloadMediaType(Operation operation, Optional<String> flowMediaType) {
