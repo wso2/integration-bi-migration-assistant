@@ -97,6 +97,11 @@ public class TestConverter {
         assertProjectConversion("correlationIdProject");
     }
 
+    @Test(description = "Test converting a project whose flow is triggered by a scheduler")
+    public void testSchedulerProjectConversion() throws IOException {
+        assertProjectConversion("schedulerProject");
+    }
+
     private void assertProjectConversion(String projectName) throws IOException {
         assertProjectConversion(projectName, false, projectName + "_ballerina");
     }
