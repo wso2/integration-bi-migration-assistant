@@ -9060,6 +9060,96 @@ public function mule6demoFlow(Context ctx) {
 
 ```
 
+- ### Transform Message With Header In String Context
+
+**Input (transform_message_with_header_in_string_context.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <http:listener-config name="listener_config" doc:name="HTTP Listener config" basePath="mule4">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <flow name="demoFlow">
+        <http:listener doc:name="Listener" config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <ee:transform doc:name="Transform Message">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    count: attributes.headers.count as Number,
+    orderLabel: "Order " ++ attributes.headers.'order-id',
+    groupedLabel: "Order " ++ (attributes.headers.'order-id'),
+    region: upper(attributes.headers.region),
+    channel: lower attributes.headers.channel,
+    regionLabel: upper(attributes.headers.region) ++ "-x",
+    page: attributes.headers.page as Number default 1,
+    name: attributes.headers.name as String default "x",
+    token: attributes.headers.token
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_header_in_string_context.bal):**
+```ballerina
+import ballerina/http;
+
+public type Vars record {|
+    json _dwOutput_?;
+|};
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    Attributes attributes;
+|};
+
+public listener http:Listener listener_config = new (8081);
+
+service /mule4 on listener_config {
+    function init() returns error? {
+    }
+
+    resource function get orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+        json _dwOutput_ = check transformMessage(ctx);
+        ctx.vars._dwOutput_ = _dwOutput_;
+        ctx.payload = _dwOutput_;
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function transformMessage(Context ctx) returns json|error => {
+    "count": check int:fromString(check (<http:Request>ctx.attributes.request).getHeader("count")),
+    "orderLabel": "Order " + check (<http:Request>ctx.attributes.request).getHeader("order-id"),
+    "groupedLabel": "Order " + check (<http:Request>ctx.attributes.request).getHeader("order-id"),
+    "region": (let string? _var_0 = check ((<http:Request>ctx.attributes.request).hasHeader("region") ? (<http:Request>ctx.attributes.request).getHeader("region") : ()) in _var_0 is () ? () : _var_0.toUpperAscii()),
+    "channel": (let string? _var_1 = check ((<http:Request>ctx.attributes.request).hasHeader("channel") ? (<http:Request>ctx.attributes.request).getHeader("channel") : ()) in _var_1 is () ? () : _var_1.toLowerAscii()),
+    "regionLabel": (check (<http:Request>ctx.attributes.request).getHeader("region")).toUpperAscii() + "-x",
+    "page": (let string? _var_2 = check ((<http:Request>ctx.attributes.request).hasHeader("page") ? (<http:Request>ctx.attributes.request).getHeader("page") : ()) in _var_2 is () ? () : check int:fromString(_var_2)) ?: 1,
+    "name": (let string? _var_3 = check ((<http:Request>ctx.attributes.request).hasHeader("name") ? (<http:Request>ctx.attributes.request).getHeader("name") : ()) in _var_3 is () ? () : _var_3.toString()) ?: "x",
+    "token": check ((<http:Request>ctx.attributes.request).hasHeader("token") ? (<http:Request>ctx.attributes.request).getHeader("token") : ())
+};
+
+```
+
 - ### Transform Message With Multiline Dw Parsing Failure
 
 **Input (transform_message_with_multiline_dw_parsing_failure.xml):**
