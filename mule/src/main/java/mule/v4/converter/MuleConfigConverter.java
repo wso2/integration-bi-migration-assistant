@@ -219,6 +219,22 @@ public class MuleConfigConverter {
         return statementList;
     }
 
+    /**
+     * Whether the statements of {@link #convertErrorHandlerRecords} always fail, so nothing placed after them runs.
+     *
+     * @param errHandlerRecords the records of an error handler
+     * @return true if every record ends in a raise-error and one of them handles any error
+     */
+    public static boolean alwaysFails(List<ErrorHandlerRecord> errHandlerRecords) {
+        if (errHandlerRecords.isEmpty()) {
+            return false;
+        }
+        // A single record is converted without its condition, and the last one without a condition is the else
+        ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
+        return (errHandlerRecords.size() == 1 || lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty())
+                && errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
+    }
+
     private static BallerinaExpression getErrorHandlerRecCondition(Context ctx, ErrorHandlerRecord errRec) {
         StringBuilder conditionExpr = new StringBuilder();
         if (!errRec.type().isEmpty()) {
@@ -828,7 +844,7 @@ public class MuleConfigConverter {
             String queryPathVarName = "queryPath";
 
             stmts.add(stmtFrom(
-                    "string %s = %s(%s);".formatted(queryPathVarName, pathBuilderFn, String.join(", ", params))));
+                    "string %s = check %s(%s);".formatted(queryPathVarName, pathBuilderFn, String.join(", ", params))));
             List<String> callArgs = new ArrayList<>();
             callArgs.add(queryPathVarName);
             if (headersVar != null) {
@@ -909,6 +925,7 @@ public class MuleConfigConverter {
 
     private static String generateRequestPathBuilder(Context ctx, String todoComment) {
         ctx.addImport(new Import("ballerina", "lang.regexp"));
+        ctx.addImport(new Import("ballerina", "url"));
         String pathParam = "path";
         String uriParam = "uriParams";
         String queryParam = "queryParams";
@@ -918,8 +935,12 @@ public class MuleConfigConverter {
                 foreach var [key, value] in %s.entries() {
                     requestPath = regexp:replaceAll(check regexp:fromString(string `\\{${key}\\}`), requestPath, value);
                 }
+                string[] queryParts = [];
                 foreach var [key, value] in %s.entries() {
-                    requestPath = regexp:replaceAll(check regexp:fromString(string `\\{${key}\\}`), requestPath, value);
+                    queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+                }
+                if queryParts.length() > 0 {
+                    requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
                 }
                 return requestPath;
                 """.formatted(todoComment, pathParam, uriParam, queryParam)));
@@ -930,7 +951,8 @@ public class MuleConfigConverter {
                 List.of(new Parameter(pathParam, BallerinaModel.TypeDesc.BuiltinType.STRING),
                         new Parameter(uriParam, stringMapTD),
                         new Parameter(queryParam, stringMapTD)),
-                BallerinaModel.TypeDesc.BuiltinType.STRING, body));
+                BallerinaModel.TypeDesc.UnionTypeDesc.of(BallerinaModel.TypeDesc.BuiltinType.STRING,
+                        BallerinaModel.TypeDesc.BuiltinType.ERROR), body));
         return functionName;
     }
 
@@ -1463,6 +1485,10 @@ public class MuleConfigConverter {
         List<Statement> errorBlocks = convertMuleRegularBlocks(ctx, onErrorPropagate.errorBlocks()).statements();
         stmts.addAll(errorBlocks);
 
+        // A trailing raise-error already fails, and the failure reaches the listener as a 500 response
+        if (endsWithRaiseError(onErrorPropagate.errorBlocks())) {
+            return new WorkerStatementResult(stmts);
+        }
         if (ctx.projectCtx.attributes.containsKey(Constants.HTTP_RESPONSE_REF)) {
             stmts.add(stmtFrom("%s response = <%s>%s.%s;".formatted(Constants.HTTP_RESPONSE_TYPE,
                     Constants.HTTP_RESPONSE_TYPE,
@@ -1475,6 +1501,10 @@ public class MuleConfigConverter {
         }
 
         return new WorkerStatementResult(stmts);
+    }
+
+    private static boolean endsWithRaiseError(List<MuleRecord> blocks) {
+        return !blocks.isEmpty() && blocks.getLast() instanceof RaiseError;
     }
 
     private static WorkerStatementResult convertRaiseError(Context ctx, RaiseError raiseError) {
