@@ -188,11 +188,12 @@ public class MuleConfigConverter {
     public static List<Statement> convertErrorHandlerRecords(Context ctx, List<ErrorHandlerRecord> errHandlerRecords) {
         if (errHandlerRecords.isEmpty()) {
             return Collections.emptyList();
-        } else if (errHandlerRecords.size() == 1) {
-            return convertErrorHandlerBody(ctx, errHandlerRecords.getFirst());
+        }
+        ErrorHandlerRecord firstErrRec = errHandlerRecords.getFirst();
+        if (errHandlerRecords.size() == 1 && handlesAnyError(firstErrRec)) {
+            return convertErrorHandlerBody(ctx, firstErrRec);
         }
 
-        ErrorHandlerRecord firstErrRec = errHandlerRecords.getFirst();
         BallerinaExpression ifCondition = getErrorHandlerRecCondition(ctx, firstErrRec);
         List<Statement> ifBody = convertErrorHandlerBody(ctx, firstErrRec);
 
@@ -205,15 +206,18 @@ public class MuleConfigConverter {
             elseIfClauses.add(elseIfClause);
         }
 
-        List<Statement> elseBody = new ArrayList<>();
+        List<Statement> elseBody;
         ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
-        List<Statement> body = convertErrorHandlerBody(ctx, lastErrRec);
-        if (lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty()) {
-            elseBody = body;
+        if (errHandlerRecords.size() > 1) {
+            List<Statement> body = convertErrorHandlerBody(ctx, lastErrRec);
+            if (handlesAnyError(lastErrRec)) {
+                elseBody = body;
+            } else {
+                elseIfClauses.add(new ElseIfClause(getErrorHandlerRecCondition(ctx, lastErrRec), body));
+                elseBody = propagateUnmatchedError();
+            }
         } else {
-            BallerinaExpression condition = getErrorHandlerRecCondition(ctx, lastErrRec);
-            ElseIfClause elseIfClause = new ElseIfClause(condition, body);
-            elseIfClauses.add(elseIfClause);
+            elseBody = propagateUnmatchedError();
         }
 
         IfElseStatement ifElseStmt = new IfElseStatement(ifCondition, ifBody, elseIfClauses, elseBody);
@@ -222,6 +226,16 @@ public class MuleConfigConverter {
         statementList.add(stmtFrom("\n// TODO: if conditions may require some manual adjustments\n"));
         statementList.add(ifElseStmt);
         return statementList;
+    }
+
+    private static boolean handlesAnyError(ErrorHandlerRecord errRec) {
+        List<String> types = splitErrorTypes(errRec.type());
+        return errRec.when().isEmpty() && (types.isEmpty() || types.contains("ANY") || types.contains("MULE:ANY"));
+    }
+
+    // Mule passes an error no handler matches on to the default error handler, which propagates it
+    private static List<Statement> propagateUnmatchedError() {
+        return List.of(stmtFrom("panic %s;".formatted(Constants.ON_FAIL_ERROR_VAR_REF)));
     }
 
     private static List<Statement> convertErrorHandlerBody(Context ctx, ErrorHandlerRecord errRec) {
@@ -245,15 +259,10 @@ public class MuleConfigConverter {
      * Whether the statements of {@link #convertErrorHandlerRecords} always fail, so nothing placed after them runs.
      *
      * @param errHandlerRecords the records of an error handler
-     * @return true if every record ends in a raise-error and one of them handles any error
+     * @return true if every record ends in a raise-error, as an error no record handles is propagated
      */
     public static boolean alwaysFails(List<ErrorHandlerRecord> errHandlerRecords) {
-        if (errHandlerRecords.isEmpty()) {
-            return false;
-        }
-        // A single record is converted without its condition, and the last one without a condition is the else
-        ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
-        return (errHandlerRecords.size() == 1 || lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty())
+        return !errHandlerRecords.isEmpty()
                 && errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
     }
 

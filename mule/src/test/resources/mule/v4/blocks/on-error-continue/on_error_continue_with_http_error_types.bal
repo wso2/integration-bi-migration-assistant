@@ -38,6 +38,8 @@ public function demoFlow(Context ctx) {
             // TODO: nothing in the converted code raises HTTP:NOT_FOUND; for a status error, check the http:Response status code instead
             // on-error-continue
             ctx.vars.httpStatus = "404";
+        } else {
+            panic err;
         }
     }
 }

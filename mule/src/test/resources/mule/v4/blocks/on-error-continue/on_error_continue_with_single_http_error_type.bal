@@ -11,6 +11,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HTTP__CONNECTIVITY distinct error;
+
 public function demoFlow(Context ctx) {
     do {
 
@@ -19,7 +21,14 @@ public function demoFlow(Context ctx) {
         http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
         ctx.payload = check clientResult0.getJsonPayload();
     } on fail error err {
-        // on-error-continue
-        ctx.vars.httpStatus = "503";
+        // TODO: if conditions may require some manual adjustments
+        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else {
+            panic err;
+        }
     }
 }

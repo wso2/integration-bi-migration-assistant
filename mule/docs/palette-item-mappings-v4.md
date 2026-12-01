@@ -258,6 +258,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload5;
             http:Response response = <http:Response>ctx.attributes.response;
             response.statusCode = 500;
+        } else {
+            panic err;
         }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -1681,14 +1683,22 @@ service class MuleResponseErrorInterceptor0 {
 
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
-        // on-error-propagate
-        ctx.vars.httpStatus = "404";
+        // TODO: if conditions may require some manual adjustments
+        if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
 
-        // set payload
-        anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
-        ctx.payload = payload0;
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.statusCode = 500;
+            // on-error-propagate
+
+            ctx.vars.httpStatus = "404";
+
+            // set payload
+
+            anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
+            ctx.payload = payload0;
+            http:Response response = <http:Response>ctx.attributes.response;
+            response.statusCode = 500;
+        } else {
+            panic err;
+        }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
@@ -1863,14 +1873,22 @@ service class MuleResponseErrorInterceptor0 {
 
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
-        // on-error-propagate
-        ctx.vars.httpStatus = "404";
+        // TODO: if conditions may require some manual adjustments
+        if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
 
-        // set payload
-        anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
-        ctx.payload = payload0;
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.statusCode = 500;
+            // on-error-propagate
+
+            ctx.vars.httpStatus = "404";
+
+            // set payload
+
+            anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
+            ctx.payload = payload0;
+            http:Response response = <http:Response>ctx.attributes.response;
+            response.statusCode = 500;
+        } else {
+            panic err;
+        }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
@@ -3096,6 +3114,8 @@ public function my_error_handler(Context ctx, error err) {
         log:printError("Trace: " + err.stackTrace().toString());
 
         log:printInfo("xxx: last error catch");
+    } else {
+        panic err;
     }
 }
 
@@ -8439,6 +8459,8 @@ public function demoFlow(Context ctx) {
             // TODO: nothing in the converted code raises HTTP:NOT_FOUND; for a status error, check the http:Response status code instead
             // on-error-continue
             ctx.vars.httpStatus = "404";
+        } else {
+            panic err;
         }
     }
 }
@@ -8568,6 +8590,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HTTP__CONNECTIVITY distinct error;
+
 public function demoFlow(Context ctx) {
     do {
 
@@ -8576,8 +8600,15 @@ public function demoFlow(Context ctx) {
         http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
         ctx.payload = check clientResult0.getJsonPayload();
     } on fail error err {
-        // on-error-continue
-        ctx.vars.httpStatus = "503";
+        // TODO: if conditions may require some manual adjustments
+        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else {
+            panic err;
+        }
     }
 }
 
