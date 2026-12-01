@@ -132,9 +132,7 @@ public class DWReader {
                             DWUtils.DATAWEAVE_OUTPUT_VARIABLE_NAME)));
                     break;
                 case DW_SET_VARIABLE:
-                    SetVariableElement setVariableElement = (SetVariableElement) child;
-                    addStatementToList(setVariableElement.script(), setVariableElement.resource(),
-                            context, ctx, setVariableElement.variableName(), statementList, namePrefix);
+                    addSetVariableStatement((SetVariableElement) child, context, ctx, statementList, namePrefix);
                     break;
                 default:
                     ctx.migrationMetrics.failedBlocks.add(child.toString());
@@ -166,6 +164,19 @@ public class DWReader {
         context.clearScript();
     }
 
+    // Assigning straight to the vars field avoids a staging local, which could clash with names already in scope
+    // (e.g. a resource path param of the same name).
+    private static void addSetVariableStatement(SetVariableElement setVariableElement, DWContext context,
+                                                Context ctx, List<Statement> statementList,
+                                                String namePrefix) throws DWCodeGenException {
+        String varName = ConversionUtils.convertToBalIdentifier(setVariableElement.variableName());
+        statementList.add(new BallerinaStatement(getFunctionStatement(setVariableElement.script(),
+                setVariableElement.resource(), context, ctx, Constants.VARS_FIELD_ACCESS + "." + varName,
+                namePrefix, false)));
+        ctx.projectCtx.vars.put(varName, context.currentScriptContext.outputType);
+        context.clearScript();
+    }
+
     /**
      * Converts an inline DataWeave script into a Ballerina variable declaration statement.
      *
@@ -189,6 +200,12 @@ public class DWReader {
     static String getFunctionStatement(String script, String resourcePath, DWContext context,
                                                Context ctx, String varName,
                                                String namePrefix) throws DWCodeGenException {
+        return getFunctionStatement(script, resourcePath, context, ctx, varName, namePrefix, true);
+    }
+
+    private static String getFunctionStatement(String script, String resourcePath, DWContext context, Context ctx,
+                                               String target, String namePrefix,
+                                               boolean declare) throws DWCodeGenException {
         if (script != null) {
             ParseTree tree;
             try {
@@ -206,11 +223,11 @@ public class DWReader {
                 return declarationOnlyScriptTodo(script, ctx);
             }
             context.currentScriptContext.funcName = context.functionNames.getLast();
-            return buildStatement(context, varName);
+            return buildStatement(context, target, declare);
         }
         if (context.scriptCache.containsKey(resourcePath)) {
             context.currentScriptContext = context.scriptCache.get(resourcePath);
-            return buildStatement(context, varName);
+            return buildStatement(context, target, declare);
         }
         String resolvedPath = resolveResourcePath(resourcePath, ctx);
         String fileScript;
@@ -239,7 +256,7 @@ public class DWReader {
         }
         context.currentScriptContext.funcName = context.functionNames.getLast();
         context.scriptCache.put(resourcePath, context.currentScriptContext);
-        return buildStatement(context, varName);
+        return buildStatement(context, target, declare);
     }
 
     @NotNull
@@ -302,16 +319,16 @@ public class DWReader {
                 "DATAWEAVE SCRIPT DECLARES NO TRANSFORMATION BODY.");
     }
 
-    private static String buildStatement(DWContext context, String varName) {
-        boolean isOutputVar = varName.equals(DWUtils.DATAWEAVE_OUTPUT_VARIABLE_NAME);
+    private static String buildStatement(DWContext context, String target, boolean declare) {
+        boolean isOutputVar = target.equals(DWUtils.DATAWEAVE_OUTPUT_VARIABLE_NAME);
         StringBuilder statement = new StringBuilder();
-        if (isOutputVar && !context.isOutputVarSet) {
+        if (declare && isOutputVar && !context.isOutputVarSet) {
             context.isOutputVarSet = true;
             statement.append(context.currentScriptContext.outputType).append(" ");
-        } else if (!isOutputVar) {
+        } else if (declare && !isOutputVar) {
             statement.append(context.currentScriptContext.outputType).append(" ");
         }
-        statement.append(varName).append(" = ");
+        statement.append(target).append(" = ");
         if (context.currentScriptContext.containsCheck) {
             statement.append("check ");
         }

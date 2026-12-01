@@ -58,6 +58,12 @@ public class TransformMessageTest extends AbstractBlockTest {
                 "transform-message/transform_message_with_optional_header.bal");
     }
 
+    @Test
+    public void testTransformMessageSetVariableNamedAsUriParam() {
+        testMule4ToBal("transform-message/transform_message_set_variable_named_as_uri_param.xml",
+                "transform-message/transform_message_set_variable_named_as_uri_param.bal");
+    }
+
     @Test(enabled = false)
     public void testTransformMessageWithUnsupportedComponents() {
         testMule4ToBal("transform-message/transform_message_with_unsupported_components.xml",

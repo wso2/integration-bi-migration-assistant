@@ -28,8 +28,7 @@ service /foo on config {
         json _dwOutput_ = _dwMethod(ctx);
         ctx.vars._dwOutput_ = _dwOutput_;
         ctx.payload = _dwOutput_;
-        json myVariable = _dwMethod(ctx);
-        ctx.vars.myVariable = myVariable;
+        ctx.vars.myVariable = _dwMethod(ctx);
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;

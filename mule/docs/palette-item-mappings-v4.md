@@ -1341,8 +1341,7 @@ service / on listener_config {
         json _dwOutput_ = _dwMethod(ctx);
         ctx.vars._dwOutput_ = _dwOutput_;
         ctx.payload = _dwOutput_;
-        json ids = check _dwMethod1(ctx);
-        ctx.vars.ids = ids;
+        ctx.vars.ids = check _dwMethod1(ctx);
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
@@ -1527,8 +1526,7 @@ service / on listener_config {
     resource function default demo(http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
         ctx.vars.cid1 = (<string?>ctx.correlationId) ?: "";
-        any cid2 = _dwMethod(ctx);
-        ctx.vars.cid2 = cid2;
+        ctx.vars.cid2 = _dwMethod(ctx);
         log:printInfo("cid: " + ctx.correlationId.toString());
         log:printInfo((<string?>ctx.correlationId) ?: "none");
 
@@ -9148,6 +9146,86 @@ function getOptionalHeader(http:Request req, string name) returns string? {
 
 See [DataWeave Samples (Mule 4.x)](dataweave-mappings-v4.md) for more details on Dataweave conversions.
 
+- ### Transform Message Set Variable Named As Uri Param
+
+**Input (transform_message_set_variable_named_as_uri_param.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <http:listener-config name="config" doc:name="HTTP Listener config" doc:id="85b56e19-f77d-4d11-bfbe-b30beae6e98a" basePath="mule4">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <flow name="getOrderFlow" doc:id="7e3855d0-bb40-460c-999b-b4705f53198c" >
+        <http:listener doc:name="Listener" doc:id="2d80f8b6-ba81-46e0-91b7-516a8e4fdb67" config-ref="config" allowedMethods="GET" path="/orders/{id}"/>
+        <ee:transform doc:name="Set Log Variables" doc:id="b3b757c1-9618-4eb3-b1c2-aeaf8baf8487" >
+            <ee:message >
+            </ee:message>
+            <ee:variables >
+                <ee:set-variable variableName="id" ><![CDATA[%dw 2.0
+output application/java
+---
+attributes.uriParams.id]]></ee:set-variable>
+                <ee:set-variable variableName="order-ref" ><![CDATA[%dw 2.0
+output application/json
+---
+{ id: attributes.uriParams.id }]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <logger level="INFO" doc:name="Logger" doc:id="76c17b85-33b9-4fc4-b5dc-27b79aa703e9" message="Order id: #[vars.id]"/>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_set_variable_named_as_uri_param.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+
+public type Vars record {|
+    any id?;
+    json order\-ref?;
+|};
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    Attributes attributes;
+|};
+
+public listener http:Listener config = new (8081);
+
+service /mule4 on config {
+    function init() returns error? {
+    }
+
+    resource function get orders/[string id](http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new, uriParams: {id}}};
+        ctx.vars.id = check setLogVariables(ctx);
+        ctx.vars.order\-ref = check setLogVariables1(ctx);
+        log:printInfo(string `Order id: ${ctx.vars?.id.toString()}`);
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function setLogVariables(Context ctx) returns any|error => check (ctx.attributes.uriParams.hasKey("id") ? ctx.attributes.uriParams.get("id") : error("no such uri param"));
+
+public function setLogVariables1(Context ctx) returns json|error => {"id": check (ctx.attributes.uriParams.hasKey("id") ? ctx.attributes.uriParams.get("id") : error("no such uri param"))};
+
+```
+
 - ### Transform Message With Components
 
 **Input (transform_message_with_components.xml):**
@@ -9209,8 +9287,7 @@ service /foo on config {
         json _dwOutput_ = _dwMethod(ctx);
         ctx.vars._dwOutput_ = _dwOutput_;
         ctx.payload = _dwOutput_;
-        json myVariable = _dwMethod(ctx);
-        ctx.vars.myVariable = myVariable;
+        ctx.vars.myVariable = _dwMethod(ctx);
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
