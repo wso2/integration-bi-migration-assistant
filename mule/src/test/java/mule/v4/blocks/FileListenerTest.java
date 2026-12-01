@@ -37,6 +37,12 @@ public class FileListenerTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testFileListenerBraceAlternatives() {
+        testMule4ToBal("file-listener/brace_alternatives_file_listener.xml",
+                "file-listener/brace_alternatives_file_listener.bal");
+    }
+
+    @Test
     public void testFileListenerWithHyphenatedConfigName() {
         testMule4ToBal("file-listener/file_listener_hyphenated_config.xml",
                 "file-listener/file_listener_hyphenated_config.bal");
