@@ -123,15 +123,20 @@ public class MuleConfigConverter {
     public static final Set<String> HTTP_RESPONSE_HEADER_VARS = Set.of(RESPONSE_HEADER_VALUES_VAR,
             RESPONSE_HEADERS_VAR, HEADER_NAME_VAR, HEADER_VALUE_VAR);
 
-    // Errors Ballerina raises when it rejects a request on its own, which the APIkit router reported as these types
-    private static final Map<String, List<String>> APIKIT_REQUEST_ERRORS = Map.of(
+    // Errors Ballerina's HTTP module raises on its own where Mule raised these types: request rejections the APIkit
+    // router reported, and transport failures of http:request. Status-based HTTP:* types are left out because the
+    // converted http:request binds to http:Response, which never fails on a 4xx/5xx status. A connect timeout
+    // surfaces as http:GenericClientError, which is left out too because the client raises it for unrelated failures.
+    private static final Map<String, List<String>> BAL_HTTP_ERRORS_BY_MULE_TYPE = Map.of(
             "APIKIT:BAD_REQUEST", List.of("http:HeaderBindingError", "http:QueryParameterBindingError",
                     "http:PathParameterBindingError", "http:PayloadBindingError", "http:HeaderValidationError",
                     "http:QueryParameterValidationError", "http:PayloadValidationError"),
             "APIKIT:NOT_FOUND", List.of("http:ResourceNotFoundError"),
             "APIKIT:METHOD_NOT_ALLOWED", List.of("http:ResourceMethodNotAllowedError"),
             "APIKIT:NOT_ACCEPTABLE", List.of("http:RequestNotAcceptableError"),
-            "APIKIT:UNSUPPORTED_MEDIA_TYPE", List.of("http:UnsupportedRequestMediaTypeError"));
+            "APIKIT:UNSUPPORTED_MEDIA_TYPE", List.of("http:UnsupportedRequestMediaTypeError"),
+            "HTTP:CONNECTIVITY", List.of("http:ClientConnectorError", "http:SslError"),
+            "HTTP:TIMEOUT", List.of("http:IdleTimeoutError"));
 
     private static final Pattern VARS_REFERENCE_PATTERN =
             Pattern.compile(Pattern.quote(Constants.VARS_FIELD_ACCESS) + "\\??\\.(\\w+)");
@@ -183,32 +188,36 @@ public class MuleConfigConverter {
     public static List<Statement> convertErrorHandlerRecords(Context ctx, List<ErrorHandlerRecord> errHandlerRecords) {
         if (errHandlerRecords.isEmpty()) {
             return Collections.emptyList();
-        } else if (errHandlerRecords.size() == 1) {
-            return convertMuleRegularBlock(ctx, errHandlerRecords.getFirst()).statements();
+        }
+        ErrorHandlerRecord firstErrRec = errHandlerRecords.getFirst();
+        if (errHandlerRecords.size() == 1 && handlesAnyError(firstErrRec)) {
+            return convertErrorHandlerBody(ctx, firstErrRec);
         }
 
-        ErrorHandlerRecord firstErrRec = errHandlerRecords.getFirst();
         BallerinaExpression ifCondition = getErrorHandlerRecCondition(ctx, firstErrRec);
-        List<Statement> ifBody = convertMuleRegularBlock(ctx, firstErrRec).statements();
+        List<Statement> ifBody = convertErrorHandlerBody(ctx, firstErrRec);
 
         List<ElseIfClause> elseIfClauses = new ArrayList<>();
         for (int i = 1; i < errHandlerRecords.size() - 1; i++) {
             ErrorHandlerRecord errRec = errHandlerRecords.get(i);
-            List<Statement> elseIfBody = convertMuleRegularBlock(ctx, errRec).statements();
+            List<Statement> elseIfBody = convertErrorHandlerBody(ctx, errRec);
             BallerinaExpression condition = getErrorHandlerRecCondition(ctx, errRec);
             ElseIfClause elseIfClause = new ElseIfClause(condition, elseIfBody);
             elseIfClauses.add(elseIfClause);
         }
 
-        List<Statement> elseBody = new ArrayList<>();
+        List<Statement> elseBody;
         ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
-        List<Statement> body = convertMuleRegularBlock(ctx, lastErrRec).statements();
-        if (lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty()) {
-            elseBody = body;
+        if (errHandlerRecords.size() > 1) {
+            List<Statement> body = convertErrorHandlerBody(ctx, lastErrRec);
+            if (handlesAnyError(lastErrRec)) {
+                elseBody = body;
+            } else {
+                elseIfClauses.add(new ElseIfClause(getErrorHandlerRecCondition(ctx, lastErrRec), body));
+                elseBody = propagateUnmatchedError();
+            }
         } else {
-            BallerinaExpression condition = getErrorHandlerRecCondition(ctx, lastErrRec);
-            ElseIfClause elseIfClause = new ElseIfClause(condition, body);
-            elseIfClauses.add(elseIfClause);
+            elseBody = propagateUnmatchedError();
         }
 
         IfElseStatement ifElseStmt = new IfElseStatement(ifCondition, ifBody, elseIfClauses, elseBody);
@@ -219,19 +228,41 @@ public class MuleConfigConverter {
         return statementList;
     }
 
+    private static boolean handlesAnyError(ErrorHandlerRecord errRec) {
+        List<String> types = splitErrorTypes(errRec.type());
+        return errRec.when().isEmpty() && (types.isEmpty() || types.contains("ANY") || types.contains("MULE:ANY"));
+    }
+
+    // Mule passes an error no handler matches on to the default error handler, which propagates it
+    private static List<Statement> propagateUnmatchedError() {
+        return List.of(stmtFrom("panic %s;".formatted(Constants.ON_FAIL_ERROR_VAR_REF)));
+    }
+
+    private static List<Statement> convertErrorHandlerBody(Context ctx, ErrorHandlerRecord errRec) {
+        List<Statement> body = new ArrayList<>();
+        splitErrorTypes(errRec.type()).stream()
+                .filter(type -> type.startsWith("HTTP:") && !BAL_HTTP_ERRORS_BY_MULE_TYPE.containsKey(type))
+                .forEach(type -> body.add(stmtFrom(("\n// TODO: nothing in the converted code raises %s; "
+                        + "for a status error, check the http:Response status code instead").formatted(type))));
+        body.addAll(convertMuleRegularBlock(ctx, errRec).statements());
+        return body;
+    }
+
+    private static List<String> splitErrorTypes(String muleErrorTypes) {
+        return Stream.of(muleErrorTypes.split(","))
+                .map(String::trim)
+                .filter(type -> !type.isEmpty())
+                .toList();
+    }
+
     /**
      * Whether the statements of {@link #convertErrorHandlerRecords} always fail, so nothing placed after them runs.
      *
      * @param errHandlerRecords the records of an error handler
-     * @return true if every record ends in a raise-error and one of them handles any error
+     * @return true if every record ends in a raise-error, as an error no record handles is propagated
      */
     public static boolean alwaysFails(List<ErrorHandlerRecord> errHandlerRecords) {
-        if (errHandlerRecords.isEmpty()) {
-            return false;
-        }
-        // A single record is converted without its condition, and the last one without a condition is the else
-        ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
-        return (errHandlerRecords.size() == 1 || lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty())
+        return !errHandlerRecords.isEmpty()
                 && errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
     }
 
@@ -252,17 +283,14 @@ public class MuleConfigConverter {
     }
 
     private static Optional<String> errorTypeCondition(Context ctx, String muleErrorTypes) {
-        List<String> types = Stream.of(muleErrorTypes.split(","))
-                .map(String::trim)
-                .filter(type -> !type.isEmpty())
-                .toList();
+        List<String> types = splitErrorTypes(muleErrorTypes);
         if (types.contains("ANY") || types.contains("MULE:ANY")) {
             return Optional.empty();
         }
         Set<String> balTypes = new LinkedHashSet<>();
         for (String type : types) {
             balTypes.add(ConversionUtils.declareErrorType(ctx, type));
-            balTypes.addAll(APIKIT_REQUEST_ERRORS.getOrDefault(type, List.of()));
+            balTypes.addAll(BAL_HTTP_ERRORS_BY_MULE_TYPE.getOrDefault(type, List.of()));
         }
         if (balTypes.stream().anyMatch(type -> type.startsWith("http:"))) {
             ctx.addImport(Constants.HTTP_MODULE_IMPORT);

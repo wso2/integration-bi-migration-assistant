@@ -32,4 +32,22 @@ public class OnErrorContinueTest extends AbstractBlockTest {
         testMule4ToBal("on-error-continue/on_error_continue_with_http_listener_source.xml",
                 "on-error-continue/on_error_continue_with_http_listener_source.bal");
     }
+
+    @Test
+    public void testOnErrorContinueWithHttpErrorTypes() {
+        testMule4ToBal("on-error-continue/on_error_continue_with_http_error_types.xml",
+                "on-error-continue/on_error_continue_with_http_error_types.bal");
+    }
+
+    @Test
+    public void testOnErrorContinueWithSingleHttpErrorType() {
+        testMule4ToBal("on-error-continue/on_error_continue_with_single_http_error_type.xml",
+                "on-error-continue/on_error_continue_with_single_http_error_type.bal");
+    }
+
+    @Test
+    public void testOnErrorContinueWithHttpErrorTypeList() {
+        testMule4ToBal("on-error-continue/on_error_continue_with_http_error_type_list.xml",
+                "on-error-continue/on_error_continue_with_http_error_type_list.bal");
+    }
 }
