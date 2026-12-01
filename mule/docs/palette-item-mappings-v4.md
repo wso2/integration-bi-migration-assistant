@@ -2210,6 +2210,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 ```ballerina
 import ballerina/http;
 import ballerina/lang.regexp;
+import ballerina/url;
 import ballerina/uuid;
 
 public type Attributes record {|
@@ -2236,7 +2237,7 @@ service / on listener_config {
 
         // http client request
         http:Client request_config = check new ("localhost:8082");
-        string queryPath = pathBuilder0(string `${orders_path}`, {}, {});
+        string queryPath = check pathBuilder0(string `${orders_path}`, {}, {});
         http:Response clientResult0 = check request_config->get(queryPath, headers = {"X-Correlation-ID": ctx.correlationId});
         ctx.payload = check clientResult0.getJsonPayload();
 
@@ -2256,7 +2257,7 @@ service / on listener_config {
         if headers.keys().every(key => !key.equalsIgnoreCaseAscii("X-Correlation-ID")) {
             headers["X-Correlation-ID"] = ctx.correlationId;
         }
-        string queryPath = pathBuilder1(string `${orders_path}`, {}, {});
+        string queryPath = check pathBuilder1(string `${orders_path}`, {}, {});
         http:Response clientResult1 = check request_config->get(queryPath, headers);
         ctx.payload = check clientResult1.getJsonPayload();
 
@@ -2265,26 +2266,34 @@ service / on listener_config {
     }
 }
 
-function pathBuilder0(string path, map<string> uriParams, map<string> queryParams) returns string {
+function pathBuilder0(string path, map<string> uriParams, map<string> queryParams) returns string|error {
     // TODO: Instead try to use clientResult0->request_config./basePath/.get
     string requestPath = path;
     foreach var [key, value] in uriParams.entries() {
         requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
     }
+    string[] queryParts = [];
     foreach var [key, value] in queryParams.entries() {
-        requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
+        queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+    }
+    if queryParts.length() > 0 {
+        requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
     }
     return requestPath;
 }
 
-function pathBuilder1(string path, map<string> uriParams, map<string> queryParams) returns string {
+function pathBuilder1(string path, map<string> uriParams, map<string> queryParams) returns string|error {
     // TODO: Instead try to use clientResult1->request_config./basePath/.get
     string requestPath = path;
     foreach var [key, value] in uriParams.entries() {
         requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
     }
+    string[] queryParts = [];
     foreach var [key, value] in queryParams.entries() {
-        requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
+        queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+    }
+    if queryParts.length() > 0 {
+        requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
     }
     return requestPath;
 }
@@ -4431,6 +4440,63 @@ function getOptionalHeader(http:Request req, string name) returns string? {
 
 ```
 
+- ### Http Listener With Host Property
+
+**Input (http_listener_with_host_property.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <http:listener-config name="config" doc:name="HTTP Listener config" doc:id="85b56e19-f77d-4d11-bfbe-b30beae6e98a" basePath="mule4">
+        <http:listener-connection host="${http.host}" port="${http.port}" />
+    </http:listener-config>
+    <flow name="demoFlow" doc:id="7e3855d0-bb40-460c-999b-b4705f53198c" >
+        <http:listener doc:name="Listener" doc:id="2d80f8b6-ba81-46e0-91b7-516a8e4fdb67" config-ref="config" allowedMethods="GET" path="/demo"/>
+        <logger level="INFO" doc:name="Logger" doc:id="c56aad96-6335-49a3-9b27-6d2b5ab0a963" message="xxx: logger invoked"/>
+    </flow>
+</mule>
+
+```
+**Output (http_listener_with_host_property.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string http_port = ?;
+configurable string http_host = ?;
+public listener http:Listener config = new (check int:fromString(http_port), {host: http_host});
+
+service /mule4 on config {
+    function init() returns error? {
+    }
+
+    resource function get demo(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+        log:printInfo("xxx: logger invoked");
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+```
+
 - ### Http Listener With Localhost
 
 **Input (http_listener_with_localhost.xml):**
@@ -5268,6 +5334,84 @@ public function demoFlow(Context ctx) {
 
 ```
 
+- ### Http Request Property Path With Uri Params
+
+**Input (http_request_property_path_with_uri_params.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <global-property name="backend.orders.path" value="/orders/{id}"/>
+    <http:request-config name="backend" doc:name="HTTP Request configuration" >
+        <http:request-connection host="orders.example.com" port="80" protocol="HTTPS"/>
+    </http:request-config>
+    <flow name="demoFlow" >
+        <set-variable value="#['1001']" doc:name="Set Order Id" variableName="orderId"/>
+        <http:request method="GET" doc:name="Request" config-ref="backend" path="${backend.orders.path}">
+            <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.orderId
+}]]]></http:uri-params>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_property_path_with_uri_params.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/lang.regexp;
+import ballerina/url;
+import ballerina/uuid;
+
+public type Vars record {|
+    string orderId?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+configurable string backend_orders_path = "/orders/{id}";
+
+public function demoFlow(Context ctx) {
+    ctx.vars.orderId = "1001";
+
+    // http client request
+    http:Client backend = check new ("https://orders.example.com:80");
+    map<string?> uriParams_nilable = {
+        "id": ctx.vars?.orderId.toString()
+    };
+    map<string> uriParams = map from string key in uriParams_nilable.keys()
+        where uriParams_nilable.get(key) is string
+        select [key, <string>uriParams_nilable.get(key)];
+    string queryPath = check pathBuilder0(string `${backend_orders_path}`, uriParams, {});
+    http:Response clientResult0 = check backend->get(queryPath, headers = {"X-Correlation-ID": ctx.correlationId});
+    ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function pathBuilder0(string path, map<string> uriParams, map<string> queryParams) returns string|error {
+    // TODO: Instead try to use clientResult0->backend./basePath/[id].get
+    string requestPath = path;
+    foreach var [key, value] in uriParams.entries() {
+        requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
+    }
+    string[] queryParts = [];
+    foreach var [key, value] in queryParams.entries() {
+        queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+    }
+    if queryParts.length() > 0 {
+        requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
+    }
+    return requestPath;
+}
+
+```
+
 - ### Http Request Timeout Not A Number
 
 **Input (http_request_timeout_not_a_number.xml):**
@@ -5446,6 +5590,115 @@ public function demoFlow(Context ctx) {
         select [key, <string>uriParams_nilable.get(key)];
     http:Response clientResult0 = check order\-hybris\-sapi\-http\-request\-configuration->/orders/[uriParams.get("id")].get(headers = {"X-Correlation-ID": ctx.correlationId});
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+```
+
+- ### Http Request With Header Default In Uri Params
+
+**Input (http_request_with_header_default_in_uri_params.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config" doc:name="HTTP Listener config" basePath="mule4">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <http:request-config name="order-hybris-sapi-http-request-configuration" doc:name="HTTP Request configuration" >
+        <http:request-connection host="orders.example.com" port="80" protocol="HTTPS"/>
+    </http:request-config>
+    <flow name="demoFlow" >
+        <http:listener doc:name="Listener" config-ref="listener_config" path="/orders/{orderId}" allowedMethods="GET"/>
+        <set-variable value="#['code,status']" doc:name="Set Requester Fields" variableName="requester_fields"/>
+        <http:request method="GET" config-ref="order-hybris-sapi-http-request-configuration" path="/{baseSiteId}/orders/{code}">
+            <http:headers><![CDATA[#[output application/java
+---
+{
+	"fields" : vars.requester_fields
+}]]]></http:headers>
+            <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"code" : attributes.uriParams.orderId,
+	"baseSiteId" : attributes.headers.marketid default "gb"
+}]]]>
+</http:uri-params>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_with_header_default_in_uri_params.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string requester_fields?;
+|};
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    Attributes attributes;
+    string correlationId = uuid:createType4AsString();
+|};
+
+public listener http:Listener listener_config = new (8081);
+
+service /mule4 on listener_config {
+    function init() returns error? {
+    }
+
+    resource function get orders/[string orderId](http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new, uriParams: {orderId}}, correlationId: getCorrelationId(request)};
+        ctx.vars.requester_fields = "code,status";
+
+        // http client request
+        http:Client order\-hybris\-sapi\-http\-request\-configuration = check new ("https://orders.example.com:80");
+        map<string?> headers_nilable = {
+            "fields": ctx.vars?.requester_fields.toString()
+        };
+        map<string> headers = map from string key in headers_nilable.keys()
+            where headers_nilable.get(key) is string
+            select [key, <string>headers_nilable.get(key)];
+        map<string?> uriParams_nilable = {
+            "code": ctx.attributes.uriParams.get("orderId").toString(),
+            "baseSiteId": getOptionalHeader(<http:Request>ctx.attributes.request, "marketid") ?: "gb"
+        };
+        map<string> uriParams = map from string key in uriParams_nilable.keys()
+            where uriParams_nilable.get(key) is string
+            select [key, <string>uriParams_nilable.get(key)];
+        if headers.keys().every(key => !key.equalsIgnoreCaseAscii("X-Correlation-ID")) {
+            headers["X-Correlation-ID"] = ctx.correlationId;
+        }
+        http:Response clientResult0 = check order\-hybris\-sapi\-http\-request\-configuration->/[uriParams.get("baseSiteId")]/orders/[uriParams.get("code")].get(headers);
+        ctx.payload = check clientResult0.getJsonPayload();
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+function getCorrelationId(http:Request request) returns string {
+    // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent
+    string|http:HeaderNotFoundError id = request.getHeader("X-Correlation-ID");
+    if id !is string {
+        id = request.getHeader("MULE_CORRELATION_ID");
+    }
+    return id is string ? id : uuid:createType4AsString();
+}
+
+function getOptionalHeader(http:Request req, string name) returns string? {
+    string|http:HeaderNotFoundError value = req.getHeader(name);
+    return value is string ? value : ();
 }
 
 ```
@@ -5842,6 +6095,7 @@ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/cu
 import ballerina/http;
 import ballerina/lang.regexp;
 import ballerina/log;
+import ballerina/url;
 
 public type Context record {|
     anydata payload = ();
@@ -5877,20 +6131,24 @@ public function demoFlow(Context ctx) {
     map<string> queryParams = map from string key in queryParams_nilable.keys()
         where queryParams_nilable.get(key) is string
         select [key, <string>queryParams_nilable.get(key)];
-    string queryPath = pathBuilder0(string `${secure_api_endpoint}`, uriParams, queryParams);
+    string queryPath = check pathBuilder0(string `${secure_api_endpoint}`, uriParams, queryParams);
     http:Response clientResult0 = check http_request_config->get(queryPath, headers);
     ctx.payload = check clientResult0.getJsonPayload();
     log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
 }
 
-function pathBuilder0(string path, map<string> uriParams, map<string> queryParams) returns string {
+function pathBuilder0(string path, map<string> uriParams, map<string> queryParams) returns string|error {
     // TODO: Instead try to use clientResult0->http_request_config./basePath/[id].get(language=language)
     string requestPath = path;
     foreach var [key, value] in uriParams.entries() {
         requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
     }
+    string[] queryParts = [];
     foreach var [key, value] in queryParams.entries() {
-        requestPath = regexp:replaceAll(check regexp:fromString(string `\{${key}\}`), requestPath, value);
+        queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+    }
+    if queryParts.length() > 0 {
+        requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
     }
     return requestPath;
 }
@@ -6273,6 +6531,116 @@ public function demoFlow(Context ctx) {
     }
     http:Response clientResult0 = check http_request_config->/orders.get(headers);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+```
+
+- ### Http Request With Type Coercion In Headers
+
+**Input (http_request_with_type_coercion_in_headers.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config" basePath="mule4">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <http:request-config name="backend">
+        <http:request-connection host="localhost" port="8082" />
+    </http:request-config>
+    <flow name="demoFlow">
+        <http:listener config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend" path="/orders">
+            <http:headers><![CDATA[#[output application/java
+---
+{
+    "enrichProducts": p('backend.enrich') as Boolean,
+    "traceId": attributes.headers.'x-trace-id' as String,
+    "region": (p('backend.region') as String)
+}]]]></http:headers>
+            <http:query-params><![CDATA[#[output application/java
+---
+{
+    "limit": p('backend.limit') as String,
+    "page": (attributes.queryParams.page) as Number
+}]]]></http:query-params>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_with_type_coercion_in_headers.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+    string correlationId = uuid:createType4AsString();
+|};
+
+configurable string backend_enrich = ?;
+configurable string backend_region = ?;
+configurable string backend_limit = ?;
+public listener http:Listener listener_config = new (8081);
+
+service /mule4 on listener_config {
+    function init() returns error? {
+    }
+
+    resource function get orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend = check new ("localhost:8082");
+        map<string?> headers_nilable = {
+            "enrichProducts": backend_enrich,
+            "traceId": getOptionalHeader(<http:Request>ctx.attributes.request, "x-trace-id"),
+            "region": (backend_region)
+        };
+        map<string> headers = map from string key in headers_nilable.keys()
+            where headers_nilable.get(key) is string
+            select [key, <string>headers_nilable.get(key)];
+        map<string?> queryParams_nilable = {
+            "limit": backend_limit,
+            "page": ((<http:Request>ctx.attributes.request).getQueryParamValue("page"))
+        };
+        map<string> queryParams = map from string key in queryParams_nilable.keys()
+            where queryParams_nilable.get(key) is string
+            select [key, <string>queryParams_nilable.get(key)];
+        if headers.keys().every(key => !key.equalsIgnoreCaseAscii("X-Correlation-ID")) {
+            headers["X-Correlation-ID"] = ctx.correlationId;
+        }
+        http:Response clientResult0 = check backend->/orders.get(headers, params = check queryParams.cloneWithType());
+        ctx.payload = check clientResult0.getJsonPayload();
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+function getCorrelationId(http:Request request) returns string {
+    // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent
+    string|http:HeaderNotFoundError id = request.getHeader("X-Correlation-ID");
+    if id !is string {
+        id = request.getHeader("MULE_CORRELATION_ID");
+    }
+    return id is string ? id : uuid:createType4AsString();
+}
+
+function getOptionalHeader(http:Request req, string name) returns string? {
+    string|http:HeaderNotFoundError value = req.getHeader(name);
+    return value is string ? value : ();
 }
 
 ```
@@ -7703,17 +8071,17 @@ import ballerina/log;
 import ballerina/test;
 
 @test:BeforeSuite
-function before\-suite\-setup() returns error? {
+function beforeSuiteSetup() returns error? {
     log:printInfo("Setting up test suite");
 }
 
 @test:AfterSuite
-function after\-suite\-cleanup() returns error? {
+function afterSuiteCleanup() returns error? {
     log:printInfo("Cleaning up test suite");
 }
 
 @test:Config {}
-function test\-simple\-assert\-equals() returns error? {
+function testSimpleAssertEquals() returns error? {
     // Test: Test with simple assert equals
     // Execution (Act)
     // set payload
@@ -7724,7 +8092,7 @@ function test\-simple\-assert\-equals() returns error? {
 }
 
 @test:Config {}
-function test\-with\-mock() returns error? {
+function testWithMock() returns error? {
     // Test: Test with mock-when
     // Behavior (Setup)
     // TODO: MUNIT MOCK — MANUAL CONVERSION REQUIRED.
@@ -7747,7 +8115,7 @@ function test\-with\-mock() returns error? {
 }
 
 @test:Config {}
-function test\-assert\-fail() returns error? {
+function testAssertFail() returns error? {
     // Test: Test with explicit fail
     // Validation (Assert)
     test:assertFail("This test should not pass");
@@ -8881,6 +9249,63 @@ public function mule6demoFlow(Context ctx) {
     // payload map (item) -> {
     //     intentionally added this line to fail dw parsing
     // }
+    // ------------------------------------------------------------------------
+
+    ctx.vars._dwOutput_ = _dwOutput_;
+    ctx.payload = _dwOutput_;
+}
+
+```
+
+- ### Transform Message With Multiline Dw Parsing Failure
+
+**Input (transform_message_with_multiline_dw_parsing_failure.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <flow name="mule6demoFlow">
+        <ee:transform doc:name="Transform Message">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+import * from dw::util::Values
+output application/json
+---
+payload update "OrderLine" with (payload.OrderLine filter((orderLine) -> !orderLine.IsReturn))]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_multiline_dw_parsing_failure.bal):**
+```ballerina
+public type Vars record {|
+    any _dwOutput_?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+|};
+
+public function mule6demoFlow(Context ctx) {
+
+    // TODO: DATAWEAVE PARSING FAILED.
+    // ------------------------------------------------------------------------
+    // Error details: line 2:7 mismatched input '*' expecting {IDENTIFIER, '*'}
+    // line 5:27 mismatched input 'with' expecting {<EOF>, NEWLINE}
+    // ------------------------------------------------------------------------
+    // %dw 2.0
+    // import * from dw::util::Values
+    // output application/json
+    // ---
+    // payload update "OrderLine" with (payload.OrderLine filter((orderLine) -> !orderLine.IsReturn))
     // ------------------------------------------------------------------------
 
     ctx.vars._dwOutput_ = _dwOutput_;

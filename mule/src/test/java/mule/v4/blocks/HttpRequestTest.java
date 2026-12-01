@@ -75,6 +75,12 @@ public class HttpRequestTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testHttpRequestWithHeaderDefaultInUriParams() {
+        testMule4ToBal("http-request/http_request_with_header_default_in_uri_params.xml",
+                "http-request/http_request_with_header_default_in_uri_params.bal");
+    }
+
+    @Test
     public void testHttpRequestWithMultipleUriParams() {
         testMule4ToBal("http-request/http_request_with_multiple_uri_params.xml",
                 "http-request/http_request_with_multiple_uri_params.bal");
@@ -108,6 +114,12 @@ public class HttpRequestTest extends AbstractBlockTest {
     public void testHttpRequestWithPropertyAndUriParamInSegment() {
         testMule4ToBal("http-request/http_request_with_property_and_uri_param_in_segment.xml",
                 "http-request/http_request_with_property_and_uri_param_in_segment.bal");
+    }
+
+    @Test
+    public void testHttpRequestPropertyPathWithUriParams() {
+        testMule4ToBal("http-request/http_request_property_path_with_uri_params.xml",
+                "http-request/http_request_property_path_with_uri_params.bal");
     }
 
     @Test
@@ -156,6 +168,12 @@ public class HttpRequestTest extends AbstractBlockTest {
     public void testHttpRequestTimeoutNotANumber() {
         testMule4ToBal("http-request/http_request_timeout_not_a_number.xml",
                 "http-request/http_request_timeout_not_a_number.bal");
+    }
+
+    @Test
+    public void testHttpRequestWithTypeCoercionInHeaders() {
+        testMule4ToBal("http-request/http_request_with_type_coercion_in_headers.xml",
+                "http-request/http_request_with_type_coercion_in_headers.bal");
     }
 
     // TODO: due to some reason depends on the order, fix it
