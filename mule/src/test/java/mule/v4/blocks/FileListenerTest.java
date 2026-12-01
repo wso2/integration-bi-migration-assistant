@@ -41,4 +41,21 @@ public class FileListenerTest extends AbstractBlockTest {
         testMule4ToBal("file-listener/brace_alternatives_file_listener.xml",
                 "file-listener/brace_alternatives_file_listener.bal");
     }
+  
+    public void testFileListenerWithHyphenatedConfigName() {
+        testMule4ToBal("file-listener/file_listener_hyphenated_config.xml",
+                "file-listener/file_listener_hyphenated_config.bal");
+    }
+
+    @Test
+    public void testFileListenerWithDigitPrefixedConfigName() {
+        testMule4ToBal("file-listener/file_listener_digit_prefixed_config.xml",
+                "file-listener/file_listener_digit_prefixed_config.bal");
+    }
+
+    @Test
+    public void testFileListenersWithCollidingConfigNames() {
+        testMule4ToBal("file-listener/file_listener_colliding_config_names.xml",
+                "file-listener/file_listener_colliding_config_names.bal");
+    }
 }
