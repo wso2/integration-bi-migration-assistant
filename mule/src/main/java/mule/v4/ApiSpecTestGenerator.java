@@ -18,6 +18,7 @@
 package mule.v4;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import common.BallerinaModel.Import;
 import common.BallerinaModel.TextDocument;
@@ -43,6 +44,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static mule.common.apispec.ApiTypeGenerator.stringLiteral;
 
@@ -328,14 +330,42 @@ public final class ApiSpecTestGenerator {
                     .orElse("1");
         }
 
-        // A value the spec accepts for the parameter: its example, or one its type and constraints allow. An example
-        // outside an enum is skipped, since the generated service rejects it
+        // A value the spec accepts for the parameter: its example, or one its type and constraints allow
         private Optional<String> parameterValue(ApiSpec.Parameter param) {
             ApiType type = resolve(param.type(), new HashSet<>());
-            return param.example()
-                    .filter(example -> !(type instanceof ApiType.StringEnum stringEnum)
-                            || stringEnum.values().contains(example))
-                    .or(() -> valueOf(type));
+            return param.example().flatMap(example -> validExample(type, example)).or(() -> valueOf(type));
+        }
+
+        // The generated service rejects a value outside an enum, so an example with one is skipped. The request
+        // sends a single value, so an array of enum values gives its first item
+        private Optional<String> validExample(ApiType type, String example) {
+            if (type instanceof ApiType.Array array
+                    && resolve(array.items(), new HashSet<>()) instanceof ApiType.StringEnum stringEnum) {
+                List<String> items = exampleItems(example);
+                return stringEnum.values().containsAll(items) ? items.stream().findFirst() : Optional.empty();
+            }
+            return type instanceof ApiType.StringEnum stringEnum && !stringEnum.values().contains(example)
+                    ? Optional.empty() : Optional.of(example);
+        }
+
+        // The spec reader writes an array example as JSON, or as a list's text when its parser gives no JSON node
+        private static List<String> exampleItems(String example) {
+            try {
+                JsonNode node = JSON.readTree(example);
+                if (node != null && node.isArray()) {
+                    return StreamSupport.stream(node.spliterator(), false).map(JsonNode::asText).toList();
+                }
+            } catch (JsonProcessingException e) {
+                // Not JSON, so the items are separated by commas
+            }
+            String list = example.strip();
+            if (list.startsWith("[") && list.endsWith("]")) {
+                list = list.substring(1, list.length() - 1);
+            }
+            return Stream.of(list.split(","))
+                    .map(String::strip)
+                    .filter(item -> !item.isEmpty())
+                    .toList();
         }
 
         private Optional<String> valueOf(ApiType type) {
