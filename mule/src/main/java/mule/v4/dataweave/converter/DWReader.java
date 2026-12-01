@@ -203,6 +203,7 @@ public class DWReader {
         return getFunctionStatement(script, resourcePath, context, ctx, varName, namePrefix, true);
     }
 
+    @NotNull
     private static String getFunctionStatement(String script, String resourcePath, DWContext context, Context ctx,
                                                String target, String namePrefix,
                                                boolean declare) throws DWCodeGenException {

@@ -59,9 +59,9 @@ public class TransformMessageTest extends AbstractBlockTest {
     }
 
     @Test
-    public void testTransformMessageSetVariableNamedAsUriParam() {
-        testMule4ToBal("transform-message/transform_message_set_variable_named_as_uri_param.xml",
-                "transform-message/transform_message_set_variable_named_as_uri_param.bal");
+    public void testSetVariableNameClash() {
+        testMule4ToBal("transform-message/set_variable_name_clash.xml",
+                "transform-message/set_variable_name_clash.bal");
     }
 
     @Test(enabled = false)

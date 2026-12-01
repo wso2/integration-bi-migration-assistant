@@ -9146,9 +9146,9 @@ function getOptionalHeader(http:Request req, string name) returns string? {
 
 See [DataWeave Samples (Mule 4.x)](dataweave-mappings-v4.md) for more details on Dataweave conversions.
 
-- ### Transform Message Set Variable Named As Uri Param
+- ### Set Variable Name Clash
 
-**Input (transform_message_set_variable_named_as_uri_param.xml):**
+**Input (set_variable_name_clash.xml):**
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 
@@ -9181,7 +9181,7 @@ output application/json
 </mule>
 
 ```
-**Output (transform_message_set_variable_named_as_uri_param.bal):**
+**Output (set_variable_name_clash.bal):**
 ```ballerina
 import ballerina/http;
 import ballerina/log;
