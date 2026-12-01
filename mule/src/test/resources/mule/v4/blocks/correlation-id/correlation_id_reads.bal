@@ -4,7 +4,7 @@ import ballerina/uuid;
 
 public type Vars record {|
     anydata cid1?;
-    any cid2?;
+    anydata cid2?;
 |};
 
 public type Attributes record {|
@@ -29,7 +29,7 @@ service / on listener_config {
     resource function default demo(http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
         ctx.vars.cid1 = (<string?>ctx.correlationId) ?: "";
-        any cid2 = _dwMethod(ctx);
+        anydata cid2 = _dwMethod(ctx);
         ctx.vars.cid2 = cid2;
         log:printInfo("cid: " + ctx.correlationId.toString());
         log:printInfo((<string?>ctx.correlationId) ?: "none");
@@ -44,7 +44,7 @@ service / on listener_config {
     }
 }
 
-public function _dwMethod(Context ctx) returns any => ctx.correlationId;
+public function _dwMethod(Context ctx) returns anydata => ctx.correlationId;
 
 function getCorrelationId(http:Request request) returns string {
     // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent

@@ -1408,7 +1408,7 @@ import ballerina/uuid;
 
 public type Vars record {|
     anydata cid1?;
-    any cid2?;
+    anydata cid2?;
 |};
 
 public type Attributes record {|
@@ -1433,7 +1433,7 @@ service / on listener_config {
     resource function default demo(http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
         ctx.vars.cid1 = (<string?>ctx.correlationId) ?: "";
-        any cid2 = _dwMethod(ctx);
+        anydata cid2 = _dwMethod(ctx);
         ctx.vars.cid2 = cid2;
         log:printInfo("cid: " + ctx.correlationId.toString());
         log:printInfo((<string?>ctx.correlationId) ?: "none");
@@ -1448,7 +1448,7 @@ service / on listener_config {
     }
 }
 
-public function _dwMethod(Context ctx) returns any => ctx.correlationId;
+public function _dwMethod(Context ctx) returns anydata => ctx.correlationId;
 
 function getCorrelationId(http:Request request) returns string {
     // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent
@@ -7022,11 +7022,11 @@ public type Context record {|
 |};
 
 public function log\-without\-output\-directive(Context ctx) {
-    any logMessage0 = _dwMethod(ctx);
+    anydata logMessage0 = _dwMethod(ctx);
     log:printInfo(logMessage0.toString());
 }
 
-public function _dwMethod(Context ctx) returns any {
+public function _dwMethod(Context ctx) returns anydata {
     string status = "ok";
     return {
         "status": status,
@@ -7738,6 +7738,77 @@ service /api on http_config {
         return <http:Response>ctx.attributes.response;
     }
 }
+
+```
+
+- ### Mq Publish With Java Output Variable
+
+**Input (mq_publish_with_java_output_variable.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/anypoint-mq http://www.mulesoft.org/schema/mule/anypoint-mq/current/mule-anypoint-mq.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <anypoint-mq:config name="mq_config" doc:name="Anypoint MQ Config">
+        <anypoint-mq:connection clientId="mq-client" clientSecret="mq-secret" />
+    </anypoint-mq:config>
+    <flow name="mqPublishFlow">
+        <ee:transform doc:name="Set source API">
+            <ee:variables>
+                <ee:set-variable variableName="sourceApi"><![CDATA[%dw 2.0
+output application/java
+---
+"orders-api"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <anypoint-mq:publish doc:name="publish mq" config-ref="mq_config" destination="destinationQueue">
+            <anypoint-mq:properties><![CDATA[#[output application/java
+---
+{
+	"source_api" : vars.sourceApi
+}]]]></anypoint-mq:properties>
+        </anypoint-mq:publish>
+    </flow>
+</mule>
+
+```
+**Output (mq_publish_with_java_output_variable.bal):**
+```ballerina
+import ballerinax/java.jms;
+
+public type Vars record {|
+    anydata sourceApi?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+|};
+
+configurable string JMS_PROVIDER_URL = ?;
+jms:ConnectionConfiguration mq_configConfig = {initialContextFactory: "org.apache.activemq.jndi.ActiveMQInitialContextFactory", providerUrl: JMS_PROVIDER_URL};
+
+public function mqPublishFlow(Context ctx) {
+    anydata sourceApi = setSourceApi(ctx);
+    ctx.vars.sourceApi = sourceApi;
+    jms:Connection connection0 = check new (mq_configConfig);
+    jms:Session session0 = check connection0->createSession();
+    jms:MessageProducer producer0 = check session0.createProducer({'type: jms:QUEUE, name: "destinationQueue"});
+    jms:MapMessage jmsMessage0 = {
+        content: {
+            "source_api": ctx.vars?.sourceApi
+        }
+    };
+    check producer0->send(jmsMessage0);
+}
+
+public function setSourceApi(Context ctx) returns anydata => "orders-api";
 
 ```
 
@@ -9032,7 +9103,7 @@ payload map (item) -> {
 **Output (transform_message_with_dw_parsing_failure.bal):**
 ```ballerina
 public type Vars record {|
-    any _dwOutput_?;
+    anydata _dwOutput_?;
 |};
 
 public type Context record {|
@@ -9089,7 +9160,7 @@ payload update "OrderLine" with (payload.OrderLine filter((orderLine) -> !orderL
 **Output (transform_message_with_multiline_dw_parsing_failure.bal):**
 ```ballerina
 public type Vars record {|
-    any _dwOutput_?;
+    anydata _dwOutput_?;
 |};
 
 public type Context record {|
