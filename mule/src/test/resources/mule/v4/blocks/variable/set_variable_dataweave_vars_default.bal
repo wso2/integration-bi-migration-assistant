@@ -32,14 +32,10 @@ service / on config {
 
     resource function get search/[string id](http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new, uriParams: {id}}};
-        any searchId = check setSearchid(ctx);
-        ctx.vars.searchId = searchId;
-        json orderId = check setSearchid1(ctx);
-        ctx.vars.orderId = orderId;
-        json orderRef = setSearchid2(ctx);
-        ctx.vars.orderRef = orderRef;
-        json localValue = check setSearchid3(ctx);
-        ctx.vars.localValue = localValue;
+        ctx.vars.searchId = check setSearchid(ctx);
+        ctx.vars.orderId = check setSearchid1(ctx);
+        ctx.vars.orderRef = setSearchid2(ctx);
+        ctx.vars.localValue = check setSearchid3(ctx);
         log:printInfo(ctx.vars?.searchId.toString());
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);

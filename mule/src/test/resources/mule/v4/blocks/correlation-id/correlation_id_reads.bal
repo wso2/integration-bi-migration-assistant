@@ -29,8 +29,7 @@ service / on listener_config {
     resource function default demo(http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
         ctx.vars.cid1 = (<string?>ctx.correlationId) ?: "";
-        any cid2 = _dwMethod(ctx);
-        ctx.vars.cid2 = cid2;
+        ctx.vars.cid2 = _dwMethod(ctx);
         log:printInfo("cid: " + ctx.correlationId.toString());
         log:printInfo((<string?>ctx.correlationId) ?: "none");
 

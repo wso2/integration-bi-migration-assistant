@@ -58,6 +58,12 @@ public class TransformMessageTest extends AbstractBlockTest {
                 "transform-message/transform_message_with_optional_header.bal");
     }
 
+    @Test
+    public void testSetVariableNameClash() {
+        testMule4ToBal("transform-message/set_variable_name_clash.xml",
+                "transform-message/set_variable_name_clash.bal");
+    }
+
     @Test(enabled = false)
     public void testTransformMessageWithUnsupportedComponents() {
         testMule4ToBal("transform-message/transform_message_with_unsupported_components.xml",

@@ -30,8 +30,7 @@ service / on listener_config {
         json _dwOutput_ = _dwMethod(ctx);
         ctx.vars._dwOutput_ = _dwOutput_;
         ctx.payload = _dwOutput_;
-        json ids = check _dwMethod1(ctx);
-        ctx.vars.ids = ids;
+        ctx.vars.ids = check _dwMethod1(ctx);
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
