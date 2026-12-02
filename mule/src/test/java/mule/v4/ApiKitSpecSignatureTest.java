@@ -71,9 +71,36 @@ public class ApiKitSpecSignatureTest {
     }
 
     @Test
-    public void testKeepsFlowNameSignatureForFlowWithoutSpecOperation() {
-        assertContains("resource function delete api/orders/[string orderId](http:Request request) "
-                + "returns http:Response|error {");
+    public void testDropsUndeclaredFlow() {
+        Assert.assertFalse(mainBal.contains("resource function delete "), mainBal);
+        assertContains("//   - delete:\\orders\\(orderId):orders-config (DELETE /orders/{orderId})");
+    }
+
+    @Test
+    public void testRenamedParamFlowNotImplemented() {
+        assertContains("resource function get api/orders/[string orderId]/notes(http:Request request) returns error {");
+    }
+
+    @Test
+    public void testUndeclaredMethodNotAllowed() {
+        assertContains("resource function default api/orders/[string orderId](http:Request request) returns error {");
+        assertContains("return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} "
+                + "not allowed for : /orders/{orderId}`);");
+    }
+
+    @Test
+    public void testMixedSegmentMethodNotAllowed() {
+        assertContains("resource function default api/orders/[string orderId]/[string segment2](http:Request request) "
+                + "returns error {");
+        assertContains("if re `receipt\\..+`.isFullMatch(segment2) {");
+        assertContains("return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} "
+                + "not allowed for : /orders/{orderId}/receipt.{format}`);");
+        assertContains("return error APIKIT__NOT_FOUND(string `/orders/${orderId}/${segment2}`);");
+    }
+
+    @Test
+    public void testNotFoundDescription() {
+        assertContains("return error APIKIT__NOT_FOUND(string `/${\"/\".'join(...path)}`);");
     }
 
     @Test

@@ -93,6 +93,8 @@ types:
             type: PriorityOrder
         202:
     /notes:
+      get:
+        description: Lists the notes of an order
       post:
         is: [client-id-enforcement]
         body:
@@ -102,3 +104,6 @@ types:
           201:
             body:
               example: {"text": "Leave at the door"}
+    /receipt.{format}:
+      get:
+        description: Downloads the receipt of an order

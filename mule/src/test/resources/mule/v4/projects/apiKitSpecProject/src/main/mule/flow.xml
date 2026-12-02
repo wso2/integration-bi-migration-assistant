@@ -17,6 +17,9 @@
     <logger level="INFO" message="Adding note #[payload]"/>
     <set-variable variableName="httpStatus" value="201"/>
   </flow>
+  <flow name="get:\orders\(id)\notes:orders-config">
+    <logger level="INFO" message="Listing notes of #[attributes.uriParams.id]"/>
+  </flow>
   <flow name="delete:\orders\(orderId):orders-config">
     <logger level="INFO" message="Deleting order #[attributes.uriParams.orderId]"/>
   </flow>

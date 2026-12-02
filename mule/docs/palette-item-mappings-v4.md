@@ -155,7 +155,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function default [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -336,11 +336,11 @@ service / on listener\-config {
     }
 
     resource function get [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function post [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -417,7 +417,7 @@ service / on listener\-config {
     }
 
     resource function get api/v1/[string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get api/v1/orders/[string id](http:Request request) returns http:Response|error {
@@ -489,7 +489,7 @@ service / on listener\-config {
     }
 
     resource function default [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -580,7 +580,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function get [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -673,7 +673,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function default [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -784,7 +784,7 @@ service / on listener\-config {
     }
 
     resource function get [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {
@@ -1640,7 +1640,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function default api/[string... path](http:Request request, http:RequestContext requestContext) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get api/orders(http:Request request, http:RequestContext requestContext) returns http:Response|error {
@@ -1823,7 +1823,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function default api/[string... path](http:Request request, http:RequestContext requestContext) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get api/orders(http:Request request, http:RequestContext requestContext) returns http:Response|error {

@@ -33,7 +33,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function default api/[string... path](http:Request request, http:RequestContext requestContext) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get api/orders(http:Request request, http:RequestContext requestContext) returns http:Response|error {
