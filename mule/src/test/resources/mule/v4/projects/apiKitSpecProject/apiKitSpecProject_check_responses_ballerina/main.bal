@@ -6,9 +6,12 @@ public listener http:Listener http\-listener\-config = new (8080);
 
 // TODO: In Mule, API Manager enforced policies on this API, and this service does not enforce them:
 //   - API 18291872 in API Manager (api-gateway:autodiscovery); check its policies there
-//   - client-id-enforcement trait of the API spec, on 1 of 5 operations
-//   - basic security scheme of the API spec, on 5 of 5 operations
+//   - client-id-enforcement trait of the API spec, on 1 of 6 operations
+//   - basic security scheme of the API spec, on 6 of 6 operations
 // Put an API gateway in front of this service, or add the checks, for example in an http:RequestInterceptor.
+// TODO: The API spec declares no operation for these APIkit flows, so APIkit routed no request to them; they are migrated as functions that no resource calls:
+//   - get:\orders\(id)\notes:orders-config (GET /orders/{id}/notes) as get\:\\orders\\\(id\)\\notes\:orders\-config
+//   - delete:\orders\(orderId):orders-config (DELETE /orders/{orderId}) as delete\:\\orders\\\(orderId\)\:orders\-config
 service http:InterceptableService / on http\-listener\-config {
     function init() returns error? {
     }
@@ -18,10 +21,27 @@ service http:InterceptableService / on http\-listener\-config {
     }
 
     resource function default api/[string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
+    }
+
+    resource function default api/orders(http:Request request) returns error {
+        return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} not allowed for : /orders`);
+    }
+
+    resource function default api/orders/[string orderId](http:Request request) returns error {
+        return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} not allowed for : /orders/{orderId}`);
+    }
+
+    resource function default api/orders/[string orderId]/notes(http:Request request) returns error {
+        return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} not allowed for : /orders/{orderId}/notes`);
     }
 
     resource function get api/orders(string? status, http:Request request) returns error {
+        // No flow implements this operation of the API spec
+        return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
+    }
+
+    resource function get api/orders/[string orderId]/notes(http:Request request) returns error {
         // No flow implements this operation of the API spec
         return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
     }
@@ -31,8 +51,8 @@ service http:InterceptableService / on http\-listener\-config {
         log:printInfo(string `Fetching order ${ctx.attributes.uriParams.get("orderId").toString()}`);
 
         // set payload
-        string payload4 = "{\"orderId\": \"1\", \"status\": \"NEW\", \"quantity\": 2, \"addresses\": [{\"street\": \"Main\"}], \"priority\": true}";
-        ctx.payload = payload4;
+        string payload5 = "{\"orderId\": \"1\", \"status\": \"NEW\", \"quantity\": 2, \"addresses\": [{\"street\": \"Main\"}], \"priority\": true}";
+        ctx.payload = payload5;
 
         // http response headers
         anydata responseHeaderValues = ctx.vars?.outboundHeaders ?: {};
@@ -128,25 +148,6 @@ service http:InterceptableService / on http\-listener\-config {
         response.statusCode = statusCode;
         return response;
     }
-
-    resource function delete api/orders/[string orderId](http:Request request) returns http:Response|error {
-        Context ctx = {attributes: {request, response: new, uriParams: {orderId}}};
-        log:printInfo(string `Deleting order ${ctx.attributes.uriParams.get("orderId").toString()}`);
-
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.setPayload(ctx.payload);
-
-        // http response headers
-        anydata responseHeaderValues = ctx.vars?.outboundHeaders ?: {};
-        map<string> responseHeaders = check responseHeaderValues.cloneWithType();
-        foreach [string, string] [headerName, headerValue] in responseHeaders.entries() {
-            response.setHeader(headerName, headerValue);
-        }
-
-        // http response status code
-        response.statusCode = check int:fromString((ctx.vars?.httpStatus ?: 200).toString());
-        return response;
-    }
 }
 
 service class MuleResponseErrorInterceptor0 {
@@ -171,18 +172,25 @@ service class MuleResponseErrorInterceptor0 {
             string payload1 = "{\"message\": \"Resource not found\"}";
             ctx.payload = payload1;
             ctx.vars.httpStatus = "404";
+        } else if err is APIKIT__METHOD_NOT_ALLOWED|http:ResourceMethodNotAllowedError {
+            // on-error-continue
+
+            // set payload
+            string payload2 = "{\"message\": \"Method not allowed\"}";
+            ctx.payload = payload2;
+            ctx.vars.httpStatus = "405";
         } else if err is APIKIT__NOT_IMPLEMENTED {
             // on-error-continue
 
             // set payload
-            string payload2 = "{\"message\": \"Not Implemented\"}";
-            ctx.payload = payload2;
+            string payload3 = "{\"message\": \"Not Implemented\"}";
+            ctx.payload = payload3;
             ctx.vars.httpStatus = "501";
         }
 
         // set payload
-        anydata payload3 = ctx.payload;
-        ctx.payload = payload3;
+        anydata payload4 = ctx.payload;
+        ctx.payload = payload4;
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }

@@ -23,6 +23,10 @@ http://www.mulesoft.org/schema/mule/apikit http://www.mulesoft.org/schema/mule/a
         <set-payload value='{"message": "Resource not found"}'/>
         <set-variable variableName="httpStatus" value="404"/>
       </on-error-continue>
+      <on-error-continue type="APIKIT:METHOD_NOT_ALLOWED">
+        <set-payload value='{"message": "Method not allowed"}'/>
+        <set-variable variableName="httpStatus" value="405"/>
+      </on-error-continue>
       <on-error-continue type="APIKIT:NOT_IMPLEMENTED">
         <set-payload value='{"message": "Not Implemented"}'/>
         <set-variable variableName="httpStatus" value="501"/>

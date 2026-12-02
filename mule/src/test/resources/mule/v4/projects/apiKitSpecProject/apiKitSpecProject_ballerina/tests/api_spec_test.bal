@@ -46,6 +46,12 @@ function testGetOrdersOrderIdRejectsMissingRequiredHeaders() returns error? {
 }
 
 @test:Config {groups: ["api-spec"]}
+function testGetOrdersOrderIdNotesAnswersNotImplemented() returns error? {
+    http:Response response = check ordersConfigClient->get("/api/orders/test/notes");
+    test:assertEquals(response.statusCode, 501);
+}
+
+@test:Config {groups: ["api-spec"]}
 function testPostOrdersOrderIdNotesRequestExample() returns error? {
     Note _ = check constraint:validate(postOrdersOrderIdNotesRequestExample);
 }

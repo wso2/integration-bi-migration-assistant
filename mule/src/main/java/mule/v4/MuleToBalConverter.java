@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -127,6 +128,8 @@ public class MuleToBalConverter {
     private static final String STATUS_CODE_VAR = "statusCode";
     private static final Parameter REQUEST_CONTEXT_PARAM = new Parameter(Constants.REQUEST_CONTEXT_REF,
             typeFrom(Constants.HTTP_REQUEST_CONTEXT_TYPE));
+    private static final String REST_PATH_PARAM = "[string... path]";
+    private static final Pattern SPEC_PATH_PARAM = Pattern.compile("\\{[^}]+}");
 
     public static SyntaxTree convertStandaloneXMLFileToBallerina(String xmlFilePath, MuleLogger logger) {
         Context ctx = new Context(List.of(Path.of(xmlFilePath).toFile()), List.of(), logger);
@@ -163,6 +166,8 @@ public class MuleToBalConverter {
                             case Scheduler scheduler -> genSchedulerSource(ctx, flow, scheduler, functions, classDefs);
                             case HttpListener httpListener -> ctx.projectCtx.lastHttpService = genHttpSource(ctx, flow,
                                     httpListener, services, functions);
+                            case ApiKitConfig apiKit when isUnrouted(ctx, apiKit, flow) ->
+                                    genBalFuncForPrivateOrSubFlow(ctx, functions, flow.name(), flow.flowBlocks());
                             case ApiKitConfig apiKit ->
                                     genApiKitSource(ctx, flow, apiKit, services, ctx.projectCtx.lastHttpService);
                             case AnypointMqSubscriber mqSubscriber ->
@@ -275,6 +280,21 @@ public class MuleToBalConverter {
         return createTextDocument(balFileName + ".bal", new ArrayList<>(ctx.currentFileCtx.balConstructs.imports),
                 typeDefs, orderedModuleVars, listeners, normalizeServices, classDefs, functions.stream().toList(),
                 comments);
+    }
+
+    private static boolean isUnrouted(Context ctx, ApiKitConfig apiKit, Flow flow) {
+        return unroutedFlows(ctx, apiKit.name()).stream().anyMatch(name -> name.flowName().equals(flow.name()));
+    }
+
+    // APIkit routes a request only to the flow of a spec operation, so a flow of an operation the spec does not
+    // declare never runs
+    private static List<ApiKitFlowName> unroutedFlows(Context ctx, String configName) {
+        if (!(ctx.projectCtx.apiSpecs.get(configName) instanceof ApiSpecResult.Loaded loaded)) {
+            return List.of();
+        }
+        return ctx.projectCtx.apiKitFlows.getOrDefault(configName, List.of()).stream()
+                .filter(name -> loaded.spec().findOperation(name.method(), name.path(), Optional.empty()).isEmpty())
+                .toList();
     }
 
     private static void genApiKitSource(Context ctx, Flow flow, ApiKitConfig apiKit, Collection<Service> services,
@@ -1238,12 +1258,14 @@ public class MuleToBalConverter {
                         + "the APIkit resources of this service are generated without it as their path prefix\n")
                         .formatted(httpListener.resourcePath())));
             }
-            fallbackBody.add(stmtFrom("return error %s(\"APIKIT:NOT_FOUND\");"
-                    .formatted(ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_FOUND"))));
+            fallbackBody.add(stmtFrom("return error %s(%s);".formatted(
+                    ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_FOUND"), notFoundDescription(resourcePath))));
             for (String resourceMethodName : resourceMethodNames) {
                 resources.add(new Resource(resourceMethodName.toLowerCase(), resourcePath, queryPrams,
                         Optional.of(returnType), fallbackBody));
             }
+            resources.addAll(methodNotAllowedResources(ctx, apiKitRouterRef.get(), resourcePrefix.orElse("")));
+            comment = withUnroutedFlowsTodo(comment, unroutedFlows(ctx, apiKitRouterRef.get()));
             Map<ApiSpec.Operation, Resource> notImplemented = notImplementedResources(ctx, apiKitRouterRef.get(),
                     resourcePrefix.orElse(""));
             resources.addAll(notImplemented.values());
@@ -1286,6 +1308,75 @@ public class MuleToBalConverter {
         return service;
     }
 
+    private static Optional<Statement.Comment> withUnroutedFlowsTodo(Optional<Statement.Comment> comment,
+                                                                     List<ApiKitFlowName> unroutedFlows) {
+        if (unroutedFlows.isEmpty()) {
+            return comment;
+        }
+        return Optional.of(new Statement.Comment(comment.map(existing -> existing.comment() + "\n").orElse("")
+                + "TODO: The API spec declares no operation for these APIkit flows, so APIkit routed no request to "
+                + "them; they are migrated as functions that no resource calls:\n"
+                + unroutedFlows.stream()
+                .map(name -> "  - %s (%s) as %s\n".formatted(name.flowName(), name.route(),
+                        convertToBalIdentifier(name.flowName())))
+                .collect(Collectors.joining())));
+    }
+
+    // APIkit describes NOT_FOUND with the request path below the router's listener path
+    private static String notFoundDescription(String fallbackResourcePath) {
+        return fallbackResourcePath.endsWith(REST_PATH_PARAM)
+                ? "string `/${\"/\".'join(...path)}`"
+                : "\"APIKIT:NOT_FOUND\"";
+    }
+
+    // APIkit raises METHOD_NOT_ALLOWED for a method the spec does not declare on a path it declares. Ballerina
+    // dispatches such a request to the path's default resource, where it would otherwise reach the catch-all.
+    private static List<Resource> methodNotAllowedResources(Context ctx, String configName, String resourcePrefix) {
+        if (!(ctx.projectCtx.apiSpecs.get(configName) instanceof ApiSpecResult.Loaded loaded)) {
+            return List.of();
+        }
+        // Spec paths that differ only in parameter names share a Ballerina resource path, which may be declared once
+        Map<String, Resource> resourcesByShape = new LinkedHashMap<>();
+        for (String specPath : loaded.spec().operations().stream().map(ApiSpec.Operation::path).distinct().toList()) {
+            specResourcePath(specPath).ifPresent(resourcePath -> resourcesByShape.putIfAbsent(
+                    resourcePath.replaceAll("\\[string [^]]+]", "[string]"), new Resource("default",
+                            withPrefix(resourcePrefix, resourcePath),
+                            List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE))),
+                            Optional.of(Constants.BAL_ERROR_TYPE),
+                            List.of(stmtFrom(("return error %s(string `HTTP Method ${%s.method.toLowerAscii()} not "
+                                    + "allowed for : %s`);").formatted(
+                                    ConversionUtils.declareErrorType(ctx, "APIKIT:METHOD_NOT_ALLOWED"),
+                                    Constants.HTTP_REQUEST_REF, templateText(specPath)))))));
+        }
+        return List.copyOf(resourcesByShape.values());
+    }
+
+    // A string template cannot escape a backtick or an interpolation, so both are interpolated as string literals
+    private static String templateText(String text) {
+        return text.replace("${", "${\"$\"}{").replace("`", "${\"`\"}");
+    }
+
+    // A string parameter accepts any segment, so a value the operation's typed parameter rejects still gets the
+    // operation's binding error rather than this resource
+    private static Optional<String> specResourcePath(String specPath) {
+        List<String> segments = new ArrayList<>();
+        for (String segment : specPath.split("/")) {
+            if (segment.isEmpty()) {
+                continue;
+            }
+            if (!segment.contains("{")) {
+                segments.add(convertToBalIdentifier(segment));
+                continue;
+            }
+            if (!SPEC_PATH_PARAM.matcher(segment).matches()) {
+                return Optional.empty();
+            }
+            String name = convertToBalIdentifier(segment.substring(1, segment.length() - 1));
+            segments.add("[string %s]".formatted(name.equals(Constants.HTTP_REQUEST_REF) ? name + "Param" : name));
+        }
+        return Optional.of(segments.isEmpty() ? "." : String.join("/", segments));
+    }
+
     // APIkit raises NOT_IMPLEMENTED for a spec operation without a flow, after it validated the request, and the
     // flow's error handler answers it; without these resources the catch-all would raise NOT_FOUND instead
     private static Map<ApiSpec.Operation, Resource> notImplementedResources(Context ctx, String configName,
@@ -1294,15 +1385,8 @@ public class MuleToBalConverter {
             return Map.of();
         }
         Map<ApiSpec.Operation, Resource> resources = new LinkedHashMap<>();
-        List<ApiKitFlowName> flows = ctx.projectCtx.apiKitFlows.getOrDefault(configName, List.of());
-        Set<String> flowRouteShapes = flows.stream()
-                .map(flow -> flow.method() + " " + flow.path().replaceAll("\\{[^}]+}", "{}"))
-                .collect(Collectors.toSet());
-        for (ApiSpec.Operation operation : ApiContractChecker.unimplementedOperations(loaded.spec(), flows)) {
-            if (flowRouteShapes.contains(operation.method() + " "
-                    + operation.path().replaceAll("\\{[^}]+}", "{}"))) {
-                continue;
-            }
+        for (ApiSpec.Operation operation : ApiContractChecker.unimplementedOperations(loaded.spec(),
+                ctx.projectCtx.apiKitFlows.getOrDefault(configName, List.of()))) {
             SpecResourceSignature.of(operation, loaded.spec().types(), Optional.empty(),
                     ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> resources.put(
                     operation, new Resource(operation.method(), withPrefix(resourcePrefix, signature.resourcePath()),

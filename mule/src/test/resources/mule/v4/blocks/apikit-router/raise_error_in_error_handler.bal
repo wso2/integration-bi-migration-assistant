@@ -27,7 +27,7 @@ service http:InterceptableService / on listener\-config {
     }
 
     resource function get [string... path](http:Request request) returns http:Response|error {
-        return error APIKIT__NOT_FOUND("APIKIT:NOT_FOUND");
+        return error APIKIT__NOT_FOUND(string `/${"/".'join(...path)}`);
     }
 
     resource function get orders/[string id](http:Request request) returns http:Response|error {

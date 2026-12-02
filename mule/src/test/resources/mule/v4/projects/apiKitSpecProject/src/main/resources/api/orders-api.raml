@@ -93,6 +93,8 @@ types:
             type: PriorityOrder
         202:
     /notes:
+      get:
+        description: Lists the notes of an order
       post:
         is: [client-id-enforcement]
         body:

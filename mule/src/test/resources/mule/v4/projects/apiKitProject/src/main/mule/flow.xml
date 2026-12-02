@@ -5,6 +5,6 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 http://www.mulesoft.org/schema/mule/json-logger http://www.mulesoft.org/schema/mule/json-logger/current/mule-json-logger.xsd
 http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
   <flow name="get:\orders\(id):apikit-config">
-    <logger level="INFO" doc:name="Log Incoming Customer Data" message="Received order id: #[id]" />
+    <logger level="INFO" doc:name="Log Incoming Customer Data" message="Received order id: #[attributes.uriParams.id]" />
   </flow>
 </mule>
