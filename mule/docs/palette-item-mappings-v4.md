@@ -116,8 +116,8 @@ import ballerina/http;
 import ballerina/log;
 
 public type Vars record {|
-    anydata outboundHeaders?;
-    anydata httpStatus?;
+    json outboundHeaders?;
+    string httpStatus?;
 |};
 
 public type Attributes record {|
@@ -1608,8 +1608,8 @@ import ballerina/log;
 import ballerina/uuid;
 
 public type Vars record {|
-    anydata outboundHeaders?;
-    anydata httpStatus?;
+    json outboundHeaders?;
+    string httpStatus?;
 |};
 
 public type Attributes record {|
@@ -1791,8 +1791,8 @@ import ballerina/http;
 import ballerina/uuid;
 
 public type Vars record {|
-    anydata outboundHeaders?;
-    anydata httpStatus?;
+    json outboundHeaders?;
+    string httpStatus?;
 |};
 
 public type Attributes record {|
@@ -3301,14 +3301,14 @@ service on file_config {
 
     remote function onCreate(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
 
     remote function onModify(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
@@ -3316,6 +3316,76 @@ service on file_config {
 
 public function fileListnerFlow(Context ctx) {
     log:printInfo("xxx: logger invoked");
+}
+
+```
+
+- ### Brace Alternatives File Listener
+
+**Input (brace_alternatives_file_listener.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:file="http://www.mulesoft.org/schema/mule/file"
+  xmlns="http://www.mulesoft.org/schema/mule/core"
+  xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+   http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd">
+  <file:config name="file_config" doc:name="File Config">
+    <file:connection workingDir="/tmp/in" />
+  </file:config>
+  <flow name="documentListenerFlow">
+    <file:listener doc:name="Document listener" config-ref="file_config">
+      <file:matcher filenamePattern="a?*.{htm,html,pdf}"/>
+    </file:listener>
+    <logger level="INFO" doc:name="Logger" message="document received"/>
+  </flow>
+</mule>
+
+```
+**Output (brace_alternatives_file_listener.bal):**
+```ballerina
+import ballerina/file;
+import ballerina/log;
+import ballerina/regex;
+
+public type Attributes record {|
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string file_configWorkingDir = "/tmp/in";
+public listener file:Listener file_config = new (
+    path = file_configWorkingDir,
+    recursive = false
+);
+
+service on file_config {
+    function init() returns error? {
+    }
+
+    remote function onCreate(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, "a..*\\.(htm|html|pdf)") {
+            documentListenerFlow(ctx);
+        }
+    }
+
+    remote function onModify(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, "a..*\\.(htm|html|pdf)") {
+            documentListenerFlow(ctx);
+        }
+    }
+}
+
+public function documentListenerFlow(Context ctx) {
+    log:printInfo("document received");
 }
 
 ```
@@ -3376,14 +3446,266 @@ service on file_config {
 
     remote function onCreate(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
 
     remote function onModify(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
+            fileListnerFlow(ctx);
+        }
+    }
+}
+
+public function fileListnerFlow(Context ctx) {
+    log:printInfo("xxx: logger invoked");
+}
+
+```
+
+- ### File Listener Colliding Config Names
+
+**Input (file_listener_colliding_config_names.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:file="http://www.mulesoft.org/schema/mule/file"
+  xmlns="http://www.mulesoft.org/schema/mule/core"
+  xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+   http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd">
+  <file:config name="file-config" doc:name="File Config">
+    <file:connection workingDir="/data/inbound" />
+  </file:config>
+  <file:config name="file_config" doc:name="File Config">
+    <file:connection workingDir="/data/archive" />
+  </file:config>
+  <flow name="inboundFlow">
+    <file:listener doc:name="Inbound listener" config-ref="file-config" />
+    <logger level="INFO" doc:name="Logger" message="inbound file"/>
+  </flow>
+  <flow name="archiveFlow">
+    <file:listener doc:name="Archive listener" config-ref="file_config" />
+    <logger level="INFO" doc:name="Logger" message="archived file"/>
+  </flow>
+</mule>
+
+```
+**Output (file_listener_colliding_config_names.bal):**
+```ballerina
+import ballerina/file;
+import ballerina/log;
+
+public type Attributes record {|
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string file_configWorkingDir = "/data/inbound";
+configurable string file_configWorkingDir_2 = "/data/archive";
+public listener file:Listener file\-config = new (
+    path = file_configWorkingDir,
+    recursive = false
+);
+public listener file:Listener file_config = new (
+    path = file_configWorkingDir_2,
+    recursive = false
+);
+
+service on file\-config {
+    function init() returns error? {
+    }
+
+    remote function onCreate(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        inboundFlow(ctx);
+    }
+
+    remote function onModify(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        inboundFlow(ctx);
+    }
+}
+
+service on file_config {
+    function init() returns error? {
+    }
+
+    remote function onCreate(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        archiveFlow(ctx);
+    }
+
+    remote function onModify(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        archiveFlow(ctx);
+    }
+}
+
+public function inboundFlow(Context ctx) {
+    log:printInfo("inbound file");
+}
+
+public function archiveFlow(Context ctx) {
+    log:printInfo("archived file");
+}
+
+```
+
+- ### File Listener Digit Prefixed Config
+
+**Input (file_listener_digit_prefixed_config.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+  xmlns:file="http://www.mulesoft.org/schema/mule/file"
+  xmlns="http://www.mulesoft.org/schema/mule/core"
+  xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+   http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <file:config name="1st-files" doc:name="File Config" doc:id="a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+    <file:connection workingDir="${workingDir}" />
+  </file:config>
+  <flow name="fileListnerFlow" doc:id="7e3855d0-bb40-460c-999b-b4705f53198c">
+    <file:listener doc:name="File listner" doc:id="2d80f8b6-ba81-46e0-91b7-516a8e4fdb67" config-ref="1st-files" autoDelete="true" outputMimeType='application/csv; separator=","' directory="csv">
+      <scheduling-strategy >
+        <fixed-frequency frequency="${lookupInterval}" timeUnit="SECONDS"/>
+      </scheduling-strategy>
+      <file:matcher filenamePattern="*.csv" regularFiles="REQUIRE"/>
+    </file:listener>
+    <logger level="INFO" doc:name="Logger" doc:id="c56aad96-6335-49a3-9b27-6d2b5ab0a963" message="xxx: logger invoked"/>
+  </flow>
+</mule>
+
+```
+**Output (file_listener_digit_prefixed_config.bal):**
+```ballerina
+import ballerina/file;
+import ballerina/log;
+import ballerina/regex;
+
+public type Attributes record {|
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string '1st_filesWorkingDir = ?;
+public listener file:Listener '1st\-files = new (
+    path = '1st_filesWorkingDir,
+    recursive = false
+);
+
+// TODO: scheduling-strategy not supported (frequency: ${lookupInterval}, timeUnit: SECONDS)
+// TODO: autoDelete attribute not supported: true
+// TODO: outputMimeType attribute not supported: application/csv; separator=","
+// TODO: directory attribute not supported: csv
+service on '1st\-files {
+    function init() returns error? {
+    }
+
+    remote function onCreate(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, ".*\\.csv") {
+            fileListnerFlow(ctx);
+        }
+    }
+
+    remote function onModify(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, ".*\\.csv") {
+            fileListnerFlow(ctx);
+        }
+    }
+}
+
+public function fileListnerFlow(Context ctx) {
+    log:printInfo("xxx: logger invoked");
+}
+
+```
+
+- ### File Listener Hyphenated Config
+
+**Input (file_listener_hyphenated_config.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+  xmlns:file="http://www.mulesoft.org/schema/mule/file"
+  xmlns="http://www.mulesoft.org/schema/mule/core"
+  xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+   http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <file:config name="file-config" doc:name="File Config" doc:id="a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+    <file:connection workingDir="${workingDir}" />
+  </file:config>
+  <flow name="fileListnerFlow" doc:id="7e3855d0-bb40-460c-999b-b4705f53198c">
+    <file:listener doc:name="File listner" doc:id="2d80f8b6-ba81-46e0-91b7-516a8e4fdb67" config-ref="file-config" autoDelete="true" outputMimeType='application/csv; separator=","' directory="csv">
+      <scheduling-strategy >
+        <fixed-frequency frequency="${lookupInterval}" timeUnit="SECONDS"/>
+      </scheduling-strategy>
+      <file:matcher filenamePattern="*.csv" regularFiles="REQUIRE"/>
+    </file:listener>
+    <logger level="INFO" doc:name="Logger" doc:id="c56aad96-6335-49a3-9b27-6d2b5ab0a963" message="xxx: logger invoked"/>
+  </flow>
+</mule>
+
+```
+**Output (file_listener_hyphenated_config.bal):**
+```ballerina
+import ballerina/file;
+import ballerina/log;
+import ballerina/regex;
+
+public type Attributes record {|
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string file_configWorkingDir = ?;
+public listener file:Listener file\-config = new (
+    path = file_configWorkingDir,
+    recursive = false
+);
+
+// TODO: scheduling-strategy not supported (frequency: ${lookupInterval}, timeUnit: SECONDS)
+// TODO: autoDelete attribute not supported: true
+// TODO: outputMimeType attribute not supported: application/csv; separator=","
+// TODO: directory attribute not supported: csv
+service on file\-config {
+    function init() returns error? {
+    }
+
+    remote function onCreate(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, ".*\\.csv") {
+            fileListnerFlow(ctx);
+        }
+    }
+
+    remote function onModify(file:FileEvent event) {
+        Context ctx = {attributes: {}};
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
@@ -3455,14 +3777,14 @@ service on file_config {
 
     remote function onCreate(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
 
     remote function onModify(file:FileEvent event) {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             fileListnerFlow(ctx);
         }
     }
@@ -4461,7 +4783,7 @@ import ballerina/http;
 import ballerina/log;
 
 public type Vars record {|
-    anydata httpStatus?;
+    json httpStatus?;
 |};
 
 public type Attributes record {|
@@ -4681,7 +5003,7 @@ import ballerina/log;
 
 public type Vars record {|
     string httpStatus?;
-    anydata outboundHeaders?;
+    json outboundHeaders?;
 |};
 
 public type Attributes record {|
@@ -6550,6 +6872,83 @@ function getCorrelationId(http:Request request) returns string {
 
 ```
 
+- ### Http Request With String Function Headers
+
+**Input (http_request_with_string_function_headers.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:request-config name="http_request_config" doc:name="HTTP Request configuration" >
+        <http:request-connection host="orders.example.com" port="80" />
+    </http:request-config>
+    <flow name="demoFlow" >
+        <set-variable variableName="marketId" value="US" doc:name="Set Market Id"/>
+        <set-variable variableName="region" value="west" doc:name="Set Region"/>
+        <set-variable variableName="channel" value=" web " doc:name="Set Channel"/>
+        <logger level="INFO" doc:name="Logger" message="region: #[upper(vars.region)]"/>
+        <http:request method="GET" doc:name="Request" config-ref="http_request_config" path="/orders">
+            <http:headers><![CDATA[#[output application/java
+---
+{
+	"baseSiteId" : lower (vars.marketId),
+	"region" : upper(vars.region),
+	"channel" : trim(vars.channel),
+	"label" : trim(vars.channel ++ " (beta)"),
+	"requestedAt" : now( )
+}]]]></http:headers>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_with_string_function_headers.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+import ballerina/time;
+import ballerina/uuid;
+
+public type Vars record {|
+    string marketId?;
+    string region?;
+    string channel?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public function demoFlow(Context ctx) {
+    ctx.vars.marketId = "US";
+    ctx.vars.region = "west";
+    ctx.vars.channel = " web ";
+    log:printInfo(string `region: ${ctx.vars?.region.toString().toUpperAscii()}`);
+
+    // http client request
+    http:Client http_request_config = check new ("orders.example.com:80");
+    map<string?> headers_nilable = {
+        "baseSiteId": (ctx.vars?.marketId is () ? () : ctx.vars?.marketId.toString().toLowerAscii()),
+        "region": (ctx.vars?.region is () ? () : ctx.vars?.region.toString().toUpperAscii()),
+        "channel": (ctx.vars?.channel is () ? () : ctx.vars?.channel.toString().trim()),
+        "label": (ctx.vars?.channel.toString() + " (beta)").trim(),
+        "requestedAt": time:utcToString(time:utcNow())
+    };
+    map<string> headers = map from string key in headers_nilable.keys()
+        where headers_nilable.get(key) is string
+        select [key, <string>headers_nilable.get(key)];
+    if headers.keys().every(key => !key.equalsIgnoreCaseAscii("X-Correlation-ID")) {
+        headers["X-Correlation-ID"] = ctx.correlationId;
+    }
+    http:Response clientResult0 = check http_request_config->/orders.get(headers);
+    ctx.payload = check clientResult0.getJsonPayload();
+}
+
+```
+
 - ### Http Request With Type Coercion In Headers
 
 **Input (http_request_with_type_coercion_in_headers.xml):**
@@ -6692,6 +7091,67 @@ public function demoFlow(Context ctx) {
     // http client request
     http:Client http_request_config = check new ("https://orders.example.com:80");
     http:Response clientResult0 = check http_request_config->/orders/\{id\}.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    ctx.payload = check clientResult0.getJsonPayload();
+}
+
+```
+
+- ### Http Request With Unsupported Function Headers
+
+**Input (http_request_with_unsupported_function_headers.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:request-config name="http_request_config" doc:name="HTTP Request configuration" >
+        <http:request-connection host="orders.example.com" port="80" />
+    </http:request-config>
+    <flow name="demoFlow" >
+        <set-variable variableName="marketId" value="US" doc:name="Set Market Id"/>
+        <http:request method="GET" doc:name="Request" config-ref="http_request_config" path="/orders">
+            <http:headers><![CDATA[#[output application/java
+---
+{
+	"baseSiteId" : capitalize(vars.marketId)
+}]]]></http:headers>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_with_unsupported_function_headers.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string marketId?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public function demoFlow(Context ctx) {
+    ctx.vars.marketId = "US";
+
+    // http client request
+    http:Client http_request_config = check new ("orders.example.com:80");
+    // TODO: failed to convert #[output application/java
+    // ---
+    // {
+    // 	"baseSiteId" : capitalize(vars.marketId)
+    // }]
+    map<string> headers = map from string key in headers_nilable.keys()
+        where headers_nilable.get(key) is string
+        select [key, <string>headers_nilable.get(key)];
+    if headers.keys().every(key => !key.equalsIgnoreCaseAscii("X-Correlation-ID")) {
+        headers["X-Correlation-ID"] = ctx.correlationId;
+    }
+    http:Response clientResult0 = check http_request_config->/orders.get(headers);
     ctx.payload = check clientResult0.getJsonPayload();
 }
 
@@ -7089,8 +7549,13 @@ http://www.mulesoft.org/schema/mule/outlook365 http://www.mulesoft.org/schema/mu
 import ballerina/log;
 import ballerina/uuid;
 
+public type Vars record {|
+    json businessProcess?;
+|};
+
 public type Context record {|
     anydata payload = ();
+    Vars vars = {};
     string correlationId = uuid:createType4AsString();
 |};
 
@@ -7099,7 +7564,7 @@ configurable string tracepoint_beforeRequest = ?;
 configurable string tracepoint_afterRequest = ?;
 
 public function send\-email(Context ctx) {
-    json logMessage0 = check _dwMethod(ctx);
+    json logMessage0 = _dwMethod(ctx);
     log:printInfo(logMessage0.toJsonString());
 
     // TODO: UNSUPPORTED MULE BLOCK ENCOUNTERED. MANUAL CONVERSION REQUIRED.
@@ -7107,11 +7572,11 @@ public function send\-email(Context ctx) {
     // <outlook365:send-mail config-ref="Outlook365Config" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" doc:id="f0c4ddbe-d3e2-48b7-804a-7e5896a02733" doc:name="Send mail" userId="${outlook.userId}" xmlns:outlook365="http://www.mulesoft.org/schema/mule/outlook365"/>
     // ------------------------------------------------------------------------
 
-    json logMessage1 = check _dwMethod1(ctx);
+    json logMessage1 = _dwMethod1(ctx);
     log:printInfo(logMessage1.toJsonString());
 }
 
-public function _dwMethod(Context ctx) returns json|error {
+public function _dwMethod(Context ctx) returns json {
     string logPayload = "";
     string status = "ok";
     string msg = "Before Request Send Email";
@@ -7123,13 +7588,13 @@ public function _dwMethod(Context ctx) returns json|error {
                                       "message": msg,
                                       "version": application_version,
                                       "tracepoint": tracepoint_beforeRequest,
-                                      "businessProcess": check vars.businessProcess,
+                                      "businessProcess": ctx.vars?.businessProcess,
                                       ...(p("log.level") == "DEBUG" ? {"payload": logPayload} : {}),
                                       "env": p("mule.env")
                                   });
 }
 
-public function _dwMethod1(Context ctx) returns json|error {
+public function _dwMethod1(Context ctx) returns json {
     string logPayload = "";
     string status = "ok";
     string msg = "After Request Send Email";
@@ -7141,7 +7606,7 @@ public function _dwMethod1(Context ctx) returns json|error {
                                       "message": msg,
                                       "version": application_version,
                                       "tracepoint": tracepoint_afterRequest,
-                                      "businessProcess": check vars.businessProcess,
+                                      "businessProcess": ctx.vars?.businessProcess,
                                       ...(p("log.level") == "DEBUG" ? {"payload": logPayload} : {}),
                                       "env": p("mule.env")
                                   });
@@ -7746,6 +8211,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 ```ballerina
 import ballerina/http;
 import ballerina/log;
+import ballerina/time;
 import ballerinax/java.jms;
 
 public type Attributes record {|
@@ -7784,7 +8250,7 @@ service / on http\-listener\-config {
         jms:MapMessage jmsMessage0 = {
             content: {
                 "apiEndpoint": "POST /orders",
-                "processedAt": now()
+                "processedAt": time:utcToString(time:utcNow())
             }
         };
         check self.producer0->send(jmsMessage0);
@@ -7842,6 +8308,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 ```ballerina
 import ballerina/http;
 import ballerina/log;
+import ballerina/time;
 import ballerinax/java.jms;
 
 public type Attributes record {|
@@ -7874,7 +8341,7 @@ service /api on http_config {
         jms:MapMessage jmsMessage0 = {
             content: {
                 "source": "http-service",
-                "timestamp": now()
+                "timestamp": time:utcToString(time:utcNow())
             }
         };
         check self.producer0->send(jmsMessage0);
@@ -9867,6 +10334,178 @@ service /mule4 on config {
         return <http:Response>ctx.attributes.response;
     }
 }
+
+```
+
+- ### Dataweave Bare Vars
+
+**Input (dataweave_bare_vars.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="config" doc:name="HTTP Listener config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <flow name="varsFlow">
+        <http:listener doc:name="Listener" config-ref="config" path="/vars" allowedMethods="GET"/>
+        <logger level="INFO" doc:name="Log vars" message="#[%dw 2.0&#10;output application/json&#10;---&#10;vars]"/>
+    </flow>
+</mule>
+
+```
+**Output (dataweave_bare_vars.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+
+public type Vars record {|
+|};
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    Attributes attributes;
+|};
+
+public listener http:Listener config = new (8081);
+
+service / on config {
+    function init() returns error? {
+    }
+
+    resource function get vars(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+        json logMessage0 = _dwMethod(ctx);
+        log:printInfo(logMessage0.toJsonString());
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function _dwMethod(Context ctx) returns json => ctx.vars;
+
+```
+
+- ### Set Variable Dataweave Vars Default
+
+**Input (set_variable_dataweave_vars_default.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <http:listener-config name="config" doc:name="HTTP Listener config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <flow name="searchFlow">
+        <http:listener doc:name="Listener" config-ref="config" path="/search/{id}" allowedMethods="GET"/>
+        <ee:transform doc:name="Set searchId">
+            <ee:message/>
+            <ee:variables>
+                <ee:set-variable variableName="searchId"><![CDATA[%dw 2.0
+output application/java
+---
+vars.externalId default attributes.uriParams.id]]></ee:set-variable>
+                <ee:set-variable variableName="orderId"><![CDATA[%dw 2.0
+output application/json
+---
+vars.order.id]]></ee:set-variable>
+                <ee:set-variable variableName="orderRef"><![CDATA[%dw 2.0
+output application/json
+---
+vars."order-ref"]]></ee:set-variable>
+                <ee:set-variable variableName="localValue"><![CDATA[%dw 2.0
+output application/json
+---
+[{a: "local"}] map (vars, index) -> vars.a]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <logger level="INFO" doc:name="Logger" message="#[vars.searchId]"/>
+    </flow>
+    <flow name="externalIdFlow">
+        <http:listener doc:name="Listener" config-ref="config" path="/external" allowedMethods="GET"/>
+        <set-variable value="#['ext-1']" doc:name="Set Variable" variableName="externalId"/>
+        <logger level="INFO" doc:name="Logger" message="#[vars.unsetId]"/>
+    </flow>
+</mule>
+
+```
+**Output (set_variable_dataweave_vars_default.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+
+public type Vars record {|
+    string externalId?;
+    any searchId?;
+    json 'order?;
+    json orderId?;
+    json order\-ref?;
+    json orderRef?;
+    json localValue?;
+    json unsetId?;
+|};
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    Attributes attributes;
+|};
+
+public listener http:Listener config = new (8081);
+
+service / on config {
+    function init() returns error? {
+    }
+
+    resource function get search/[string id](http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new, uriParams: {id}}};
+        ctx.vars.searchId = check setSearchid(ctx);
+        ctx.vars.orderId = check setSearchid1(ctx);
+        ctx.vars.orderRef = setSearchid2(ctx);
+        ctx.vars.localValue = check setSearchid3(ctx);
+        log:printInfo(ctx.vars?.searchId.toString());
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get 'external(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+        ctx.vars.externalId = "ext-1";
+        log:printInfo(ctx.vars?.unsetId.toString());
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function setSearchid(Context ctx) returns any|error => ctx.vars?.externalId ?: (check (ctx.attributes.uriParams.hasKey("id") ? ctx.attributes.uriParams.get("id") : error("no such uri param")));
+
+public function setSearchid1(Context ctx) returns json|error => check ctx.vars?.'order?.id;
+
+public function setSearchid2(Context ctx) returns json => ctx.vars?.order\-ref;
+
+public function setSearchid3(Context ctx) returns json|error => let var indexMemberPairs = [{"a": "local"}].enumerate() in check indexMemberPairs.map(
+    indexMemberPair => let int index = indexMemberPair[0], var vars = indexMemberPair[1] in vars.a
+);
 
 ```
 

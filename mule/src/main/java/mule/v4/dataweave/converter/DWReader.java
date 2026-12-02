@@ -158,7 +158,7 @@ public class DWReader {
                                            String namePrefix) throws DWCodeGenException {
         String funcStatement = getFunctionStatement(script, resourcePath, context, ctx, varName, namePrefix);
         statementList.add(new BallerinaStatement(funcStatement));
-        ctx.projectCtx.vars.put(varName, context.currentScriptContext.outputType);
+        ctx.projectCtx.redeclareVarWrite(varName, context.currentScriptContext.outputType);
         statementList.add(stmtFrom(
                 "%s.%s = %s;".formatted(Constants.VARS_FIELD_ACCESS, varName, varName)));
         context.clearScript();
@@ -173,7 +173,7 @@ public class DWReader {
         statementList.add(new BallerinaStatement(getFunctionStatement(setVariableElement.script(),
                 setVariableElement.resource(), context, ctx, Constants.VARS_FIELD_ACCESS + "." + varName,
                 namePrefix, false)));
-        ctx.projectCtx.vars.put(varName, context.currentScriptContext.outputType);
+        ctx.projectCtx.redeclareVarWrite(varName, context.currentScriptContext.outputType);
         context.clearScript();
     }
 

@@ -173,9 +173,8 @@ public class ConversionUtils {
             String varName = matcher.group(2);
             String varValue = matcher.group(3);
 
-            if ("vars".equals(varCategory) && !ctx.projectCtx.vars.containsKey(varName)) {
-                String inferredType = inferTypeFromBalExpr(varValue);
-                ctx.projectCtx.vars.put(varName, inferredType);
+            if ("vars".equals(varCategory)) {
+                ctx.projectCtx.declareVarWrite(varName, inferTypeFromBalExpr(varValue));
             }
         }
     }
@@ -213,46 +212,58 @@ public class ConversionUtils {
      * - `*` → `.*` (zero or more characters)
      * - `?` → `.` (single character)
      * - `**` → `.*` (recursive wildcard)
+     * - `{a,b}` → `(a|b)` (alternatives)
      * - `.` → `\.` (escape literal dots)
      * - Other special regex characters are escaped
      *
-     * @param globPattern the glob pattern (e.g., "*.csv", "file?.txt")
-     * @return regex pattern (e.g., ".*\\.csv", "file.\\.txt")
+     * @param globPattern the glob pattern (e.g., "*.csv", "file?.txt", "*.{htm,html}")
+     * @return regex pattern (e.g., ".*\\.csv", "file.\\.txt", ".*\\.(htm|html)")
      */
     public static String convertGlobToRegex(String globPattern) {
         if (globPattern == null || globPattern.isEmpty()) {
             return globPattern;
         }
 
-        // Step 1: Replace ** with a placeholder to handle it separately
-        String placeholder = "<<<DOUBLE_STAR>>>";
-        String result = globPattern.replace("**", placeholder);
+        StringBuilder regex = new StringBuilder();
+        boolean inAlternatives = false;
+        for (int i = 0; i < globPattern.length(); i++) {
+            char c = globPattern.charAt(i);
+            switch (c) {
+                case '*' -> {
+                    regex.append(".*");
+                    while (i + 1 < globPattern.length() && globPattern.charAt(i + 1) == '*') {
+                        i++;
+                    }
+                }
+                case '?' -> regex.append('.');
+                case '{' -> {
+                    if (!inAlternatives && globPattern.indexOf('}', i + 1) > i) {
+                        inAlternatives = true;
+                        regex.append('(');
+                    } else {
+                        regex.append("\\{");
+                    }
+                }
+                case '}' -> {
+                    if (inAlternatives) {
+                        inAlternatives = false;
+                        regex.append(')');
+                    } else {
+                        regex.append("\\}");
+                    }
+                }
+                case ',' -> regex.append(inAlternatives ? "|" : ",");
+                default -> appendEscapedRegexChar(regex, c);
+            }
+        }
+        return regex.toString();
+    }
 
-        // Step 2: Escape special regex characters except * and ?
-        // Characters that need escaping in regex: . + ( ) | ^ $ @ % [ ] { } \
-        result = result.replace("\\", "\\\\");  // Escape backslash first
-        result = result.replace(".", "\\.");
-        result = result.replace("+", "\\+");
-        result = result.replace("(", "\\(");
-        result = result.replace(")", "\\)");
-        result = result.replace("|", "\\|");
-        result = result.replace("^", "\\^");
-        result = result.replace("$", "\\$");
-        result = result.replace("@", "\\@");
-        result = result.replace("%", "\\%");
-        result = result.replace("[", "\\[");
-        result = result.replace("]", "\\]");
-        result = result.replace("{", "\\{");
-        result = result.replace("}", "\\}");
-
-        // Step 3: Convert glob wildcards to regex
-        result = result.replace("*", ".*");  // * → .*
-        result = result.replace("?", ".");   // ? → .
-
-        // Step 4: Replace placeholder with .*
-        result = result.replace(placeholder, ".*");
-
-        return result;
+    private static void appendEscapedRegexChar(StringBuilder regex, char c) {
+        if ("\\.+()|^$@%[]".indexOf(c) >= 0) {
+            regex.append('\\');
+        }
+        regex.append(c);
     }
 
     /**
@@ -483,6 +494,24 @@ public class ConversionUtils {
         } else {
             return "\"" + originalExpression.replace("\"", "\\\"") + "\"";
         }
+    }
+
+    /**
+     * Builds the expression that reads a Mule variable, and declares the variable so that the Vars record has a
+     * field for it. Mule variables are optional fields of the Vars record, so they are read with {@code ?.}.
+     *
+     * @param ctx         conversion context
+     * @param muleVarName name of the variable in Mule
+     * @return Ballerina expression reading the variable
+     */
+    public static String readVar(Context ctx, String muleVarName) {
+        String varName = convertToBalIdentifier(muleVarName);
+        ctx.projectCtx.declareVarRead(varName);
+        return varFieldAccess(varName);
+    }
+
+    public static String varFieldAccess(String balVarName) {
+        return Constants.VARS_FIELD_ACCESS + "?." + balVarName;
     }
 
     public static String inferTypeFromBalExpr(String balExpr) {
