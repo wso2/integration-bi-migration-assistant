@@ -6,8 +6,8 @@ public listener http:Listener http\-listener\-config = new (8080);
 
 // TODO: In Mule, API Manager enforced policies on this API, and this service does not enforce them:
 //   - API 18291872 in API Manager (api-gateway:autodiscovery); check its policies there
-//   - client-id-enforcement trait of the API spec, on 1 of 6 operations
-//   - basic security scheme of the API spec, on 6 of 6 operations
+//   - client-id-enforcement trait of the API spec, on 1 of 7 operations
+//   - basic security scheme of the API spec, on 7 of 7 operations
 // Put an API gateway in front of this service, or add the checks, for example in an http:RequestInterceptor.
 // TODO: The API spec declares no operation for these APIkit flows, so APIkit routed no request to them; they are migrated as functions that no resource calls:
 //   - get:\orders\(id)\notes:orders-config (GET /orders/{id}/notes) as get\:\\orders\\\(id\)\\notes\:orders\-config
@@ -34,6 +34,16 @@ service http:InterceptableService / on http\-listener\-config {
 
     resource function default api/orders/[string orderId]/notes(http:Request request) returns error {
         return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} not allowed for : /orders/{orderId}/notes`);
+    }
+
+    resource function default api/orders/[string orderId]/[string segment2](http:Request request) returns error {
+        if re `receipt\..+`.isFullMatch(segment2) {
+            if request.method.toLowerAscii() == "get" {
+                return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
+            }
+            return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} not allowed for : /orders/{orderId}/receipt.{format}`);
+        }
+        return error APIKIT__NOT_FOUND(string `/orders/${orderId}/${segment2}`);
     }
 
     resource function get api/orders(string? status, http:Request request) returns error {

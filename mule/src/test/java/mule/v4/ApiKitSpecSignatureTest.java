@@ -89,6 +89,16 @@ public class ApiKitSpecSignatureTest {
     }
 
     @Test
+    public void testMixedSegmentMethodNotAllowed() {
+        assertContains("resource function default api/orders/[string orderId]/[string segment2](http:Request request) "
+                + "returns error {");
+        assertContains("if re `receipt\\..+`.isFullMatch(segment2) {");
+        assertContains("return error APIKIT__METHOD_NOT_ALLOWED(string `HTTP Method ${request.method.toLowerAscii()} "
+                + "not allowed for : /orders/{orderId}/receipt.{format}`);");
+        assertContains("return error APIKIT__NOT_FOUND(string `/orders/${orderId}/${segment2}`);");
+    }
+
+    @Test
     public void testNotFoundDescription() {
         assertContains("return error APIKIT__NOT_FOUND(string `/${\"/\".'join(...path)}`);");
     }

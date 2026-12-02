@@ -587,10 +587,10 @@ implementation, and testing</li>
 <tr><th>API spec</th><td><code>api\orders-api.raml</code></td></tr>
 <tr><th>Read from</th><td><code>src/main/resources/api/orders-api.raml</code></td></tr>
 <tr><th>Implemented operations</th><td><code>POST /orders</code><br><code>GET /orders/{orderId}</code><br><code>PUT /orders/{orderId}</code><br><code>POST /orders/{orderId}/notes</code></td></tr>
-<tr><th>Operations without a flow</th><td><code>GET /orders</code><br><code>GET /orders/{orderId}/notes</code></td></tr>
+<tr><th>Operations without a flow</th><td><code>GET /orders</code><br><code>GET /orders/{orderId}/notes</code><br><code>GET /orders/{orderId}/receipt.{format}</code></td></tr>
 <tr><th>Flow issue</th><td><code>get:\orders\(id)\notes:orders-config</code><br>The spec declares this route as GET /orders/{orderId}/notes; APIkit matches path parameter names exactly.</td></tr>
 <tr><th>Flow issue</th><td><code>delete:\orders\(orderId):orders-config</code><br>The spec declares no DELETE /orders/{orderId} operation.</td></tr>
-<tr><th>API Manager policies</th><td>API 18291872 in API Manager (api-gateway:autodiscovery); check its policies there<br>client-id-enforcement trait of the API spec, on 1 of 6 operations<br>basic security scheme of the API spec, on 6 of 6 operations<br>The migrated service does not enforce these; see the TODO on its service.</td></tr>
+<tr><th>API Manager policies</th><td>API 18291872 in API Manager (api-gateway:autodiscovery); check its policies there<br>client-id-enforcement trait of the API spec, on 1 of 7 operations<br>basic security scheme of the API spec, on 7 of 7 operations<br>The migrated service does not enforce these; see the TODO on its service.</td></tr>
 </table>
 </div>
 

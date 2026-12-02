@@ -58,8 +58,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static common.BallerinaModel.BlockFunctionBody;
@@ -1335,46 +1337,114 @@ public class MuleToBalConverter {
         if (!(ctx.projectCtx.apiSpecs.get(configName) instanceof ApiSpecResult.Loaded loaded)) {
             return List.of();
         }
-        // Spec paths that differ only in parameter names share a Ballerina resource path, which may be declared once
-        Map<String, Resource> resourcesByShape = new LinkedHashMap<>();
+        List<ApiSpec.Operation> unimplemented = ApiContractChecker.unimplementedOperations(loaded.spec(),
+                ctx.projectCtx.apiKitFlows.getOrDefault(configName, List.of()));
+        // Spec paths with the same Ballerina resource path, such as /files/{id} and /files/{name}.json, share one
+        // default resource
+        Map<String, List<List<String>>> pathsByShape = new LinkedHashMap<>();
         for (String specPath : loaded.spec().operations().stream().map(ApiSpec.Operation::path).distinct().toList()) {
-            specResourcePath(specPath).ifPresent(resourcePath -> resourcesByShape.putIfAbsent(
-                    resourcePath.replaceAll("\\[string [^]]+]", "[string]"), new Resource("default",
-                            withPrefix(resourcePrefix, resourcePath),
-                            List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE))),
-                            Optional.of(Constants.BAL_ERROR_TYPE),
-                            List.of(stmtFrom(("return error %s(string `HTTP Method ${%s.method.toLowerAscii()} not "
-                                    + "allowed for : %s`);").formatted(
-                                    ConversionUtils.declareErrorType(ctx, "APIKIT:METHOD_NOT_ALLOWED"),
-                                    Constants.HTTP_REQUEST_REF, templateText(specPath)))))));
+            List<String> segments = Stream.of(specPath.split("/")).filter(segment -> !segment.isEmpty()).toList();
+            pathsByShape.computeIfAbsent(segments.stream()
+                    .map(segment -> segment.contains("{") ? "[string]" : convertToBalIdentifier(segment))
+                    .collect(Collectors.joining("/")), shape -> new ArrayList<>()).add(segments);
         }
-        return List.copyOf(resourcesByShape.values());
+        return pathsByShape.values().stream()
+                .map(paths -> methodNotAllowedResource(ctx, paths, unimplemented, resourcePrefix))
+                .toList();
+    }
+
+    // A string parameter accepts any segment, so a value the operation's typed parameter rejects still gets the
+    // operation's binding error rather than this resource. A segment that mixes a parameter with text, such as
+    // {name}.json, cannot be a resource path segment, so the body matches it instead.
+    private static Resource methodNotAllowedResource(Context ctx, List<List<String>> paths,
+                                                     List<ApiSpec.Operation> unimplemented, String resourcePrefix) {
+        List<String> firstPath = paths.getFirst();
+        List<String> varNames = IntStream.range(0, firstPath.size())
+                .mapToObj(i -> segmentVarName(firstPath.get(i), i))
+                .toList();
+        List<Statement> body = new ArrayList<>();
+        for (List<String> path : paths) {
+            List<String> conditions = IntStream.range(0, path.size())
+                    .filter(i -> isMixedSegment(path.get(i)))
+                    .mapToObj(i -> "re `%s`.isFullMatch(%s)".formatted(segmentRegex(path.get(i)), varNames.get(i)))
+                    .toList();
+            if (!conditions.isEmpty()) {
+                body.add(stmtFrom("if %s {\n%s\n}".formatted(String.join(" && ", conditions),
+                        specPathAnswer(ctx, path, unimplemented))));
+            }
+        }
+        body.add(stmtFrom(paths.stream()
+                .filter(path -> path.stream().noneMatch(MuleToBalConverter::isMixedSegment))
+                .findFirst()
+                .map(path -> specPathAnswer(ctx, path, List.of()))
+                .orElseGet(() -> "return error %s(string `/%s`);".formatted(
+                        ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_FOUND"),
+                        IntStream.range(0, firstPath.size())
+                                .mapToObj(i -> firstPath.get(i).contains("{") ? "${" + varNames.get(i) + "}"
+                                        : templateText(firstPath.get(i)))
+                                .collect(Collectors.joining("/"))))));
+        String resourcePath = IntStream.range(0, firstPath.size())
+                .mapToObj(i -> firstPath.get(i).contains("{") ? "[string %s]".formatted(varNames.get(i))
+                        : convertToBalIdentifier(firstPath.get(i)))
+                .collect(Collectors.joining("/"));
+        return new Resource("default", withPrefix(resourcePrefix, resourcePath.isEmpty() ? "." : resourcePath),
+                List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE))),
+                Optional.of(Constants.BAL_ERROR_TYPE), body);
+    }
+
+    private static String segmentVarName(String segment, int index) {
+        if (isMixedSegment(segment)) {
+            return "segment" + index;
+        }
+        String name = convertToBalIdentifier(segment.substring(1, segment.length() - 1));
+        return name.equals(Constants.HTTP_REQUEST_REF) ? name + "Param" : name;
+    }
+
+    private static boolean isMixedSegment(String segment) {
+        return segment.contains("{") && !SPEC_PATH_PARAM.matcher(segment).matches();
+    }
+
+    // No resource can implement an operation on a path with a mixed segment, so APIkit's NOT_IMPLEMENTED for its
+    // declared methods without a flow is answered here too
+    private static String specPathAnswer(Context ctx, List<String> path, List<ApiSpec.Operation> unimplemented) {
+        String specPath = "/" + String.join("/", path);
+        String notImplementedMethods = path.stream().anyMatch(MuleToBalConverter::isMixedSegment)
+                ? unimplemented.stream()
+                .filter(operation -> operation.path().equals(specPath))
+                .map(operation -> "%s.method.toLowerAscii() == \"%s\"".formatted(Constants.HTTP_REQUEST_REF,
+                        operation.method()))
+                .collect(Collectors.joining(" || "))
+                : "";
+        return (notImplementedMethods.isEmpty() ? "" : "if %s {\nreturn error %s(\"APIKIT:NOT_IMPLEMENTED\");\n}\n"
+                .formatted(notImplementedMethods, ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED")))
+                + "return error %s(string `HTTP Method ${%s.method.toLowerAscii()} not allowed for : %s`);".formatted(
+                ConversionUtils.declareErrorType(ctx, "APIKIT:METHOD_NOT_ALLOWED"), Constants.HTTP_REQUEST_REF,
+                templateText(specPath));
+    }
+
+    // Text around the parameters of a segment is matched literally; a regular expression template cannot hold a
+    // backtick, so one is matched by its code point
+    private static String segmentRegex(String segment) {
+        StringBuilder regex = new StringBuilder();
+        Matcher params = SPEC_PATH_PARAM.matcher(segment);
+        int textStart = 0;
+        while (params.find()) {
+            regex.append(regexText(segment.substring(textStart, params.start()))).append(".+");
+            textStart = params.end();
+        }
+        return regex.append(regexText(segment.substring(textStart))).toString();
+    }
+
+    private static String regexText(String text) {
+        return text.chars()
+                .mapToObj(c -> c == '`' ? "\\u{60}" : "^$\\.*+?()[]{}|".indexOf(c) >= 0 ? "\\" + (char) c
+                        : String.valueOf((char) c))
+                .collect(Collectors.joining());
     }
 
     // A string template cannot escape a backtick or an interpolation, so both are interpolated as string literals
     private static String templateText(String text) {
         return text.replace("${", "${\"$\"}{").replace("`", "${\"`\"}");
-    }
-
-    // A string parameter accepts any segment, so a value the operation's typed parameter rejects still gets the
-    // operation's binding error rather than this resource
-    private static Optional<String> specResourcePath(String specPath) {
-        List<String> segments = new ArrayList<>();
-        for (String segment : specPath.split("/")) {
-            if (segment.isEmpty()) {
-                continue;
-            }
-            if (!segment.contains("{")) {
-                segments.add(convertToBalIdentifier(segment));
-                continue;
-            }
-            if (!SPEC_PATH_PARAM.matcher(segment).matches()) {
-                return Optional.empty();
-            }
-            String name = convertToBalIdentifier(segment.substring(1, segment.length() - 1));
-            segments.add("[string %s]".formatted(name.equals(Constants.HTTP_REQUEST_REF) ? name + "Param" : name));
-        }
-        return Optional.of(segments.isEmpty() ? "." : String.join("/", segments));
     }
 
     // APIkit raises NOT_IMPLEMENTED for a spec operation without a flow, after it validated the request, and the
