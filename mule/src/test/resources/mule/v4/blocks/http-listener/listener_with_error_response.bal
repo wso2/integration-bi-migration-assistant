@@ -41,6 +41,7 @@ service class MuleResponseErrorInterceptor0 {
         string payload0 = "internal error";
         ctx.payload = payload0;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

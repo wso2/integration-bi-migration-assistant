@@ -39,6 +39,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -61,6 +62,8 @@ public function invokeEndPoint0(http:Request request, http:RequestContext reques
         log:printInfo(ctx.correlationId.toString());
     } on fail error err {
         // on-error-continue
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
 
         // set payload
         anydata payload0 = ctx.correlationId;

@@ -53,6 +53,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

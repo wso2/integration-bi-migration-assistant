@@ -93,6 +93,9 @@ service class MuleResponseErrorInterceptor0 {
 
             // on-error-propagate
 
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "400";
 
             // set payload
@@ -103,6 +106,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
             // on-error-continue
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "404";
 
             // set payload
@@ -110,6 +116,9 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload1;
         } else if err is APIKIT__METHOD_NOT_ALLOWED|http:ResourceMethodNotAllowedError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "405";
 
             // set payload
@@ -119,6 +128,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_ACCEPTABLE|http:RequestNotAcceptableError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "406";
 
             // set payload
@@ -128,6 +140,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__UNSUPPORTED_MEDIA_TYPE|http:UnsupportedRequestMediaTypeError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "415";
 
             // set payload
@@ -137,6 +152,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_IMPLEMENTED {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "501";
 
             // set payload
@@ -146,6 +164,7 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         }
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

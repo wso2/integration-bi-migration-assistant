@@ -75,6 +75,9 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         // on-error-propagate
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         ctx.vars.httpStatus = "404";
 
         // set payload
@@ -83,6 +86,7 @@ service class MuleResponseErrorInterceptor0 {
         http:Response response = <http:Response>ctx.attributes.response;
         response.statusCode = 500;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

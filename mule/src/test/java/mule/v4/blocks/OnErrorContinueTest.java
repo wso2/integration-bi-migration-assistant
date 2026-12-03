@@ -32,4 +32,16 @@ public class OnErrorContinueTest extends AbstractBlockTest {
         testMule4ToBal("on-error-continue/on_error_continue_with_http_listener_source.xml",
                 "on-error-continue/on_error_continue_with_http_listener_source.bal");
     }
+
+    @Test
+    public void testOnErrorContinueWithLogExceptionFalse() {
+        testMule4ToBal("on-error-continue/on_error_continue_log_exception_false.xml",
+                "on-error-continue/on_error_continue_log_exception_false.bal");
+    }
+
+    @Test
+    public void testOnErrorContinueLogsByDefault() {
+        testMule4ToBal("on-error-continue/on_error_continue_default_log_exception.xml",
+                "on-error-continue/on_error_continue_default_log_exception.bal");
+    }
 }

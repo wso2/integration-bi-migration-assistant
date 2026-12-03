@@ -32,4 +32,10 @@ public class OnErrorPropagateTest extends AbstractBlockTest {
         testMule4ToBal("on-error-propagate/on_error_propagate_with_http_listener_source.xml",
                 "on-error-propagate/on_error_propagate_with_http_listener_source.bal");
     }
+
+    @Test
+    public void testOnErrorPropagateWithLogExceptionFalse() {
+        testMule4ToBal("on-error-propagate/on_error_propagate_log_exception_false.xml",
+                "on-error-propagate/on_error_propagate_log_exception_false.bal");
+    }
 }
