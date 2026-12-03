@@ -422,8 +422,24 @@ public final class ApiTypeGenerator {
         }
     }
 
-    private static String stringLiteral(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    /**
+     * @param value the string to quote
+     * @return a Ballerina string literal of the value
+     */
+    public static @NotNull String stringLiteral(String value) {
+        assert value != null;
+        StringBuilder literal = new StringBuilder("\"");
+        value.codePoints().forEach(codePoint -> literal.append(switch (codePoint) {
+            case '\\' -> "\\\\";
+            case '"' -> "\\\"";
+            case '\n' -> "\\n";
+            case '\r' -> "\\r";
+            case '\t' -> "\\t";
+            default -> Character.isISOControl(codePoint)
+                    ? "\\u{%X}".formatted(codePoint)
+                    : Character.toString(codePoint);
+        }));
+        return literal.append('"').toString();
     }
 
     /**

@@ -79,7 +79,7 @@ public class ApiKitSpecSignatureTest {
     @Test
     public void testAnswersSpecOperationWithoutFlowWithNotImplemented() {
         assertContains("""
-                    resource function get api/orders(string? status, http:Request request) returns error {
+                    resource function get api/orders(("NEW"|"SHIPPED")? status, http:Request request) returns error {
                         // No flow implements this operation of the API spec
                         return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
                     }
