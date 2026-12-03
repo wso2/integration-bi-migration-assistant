@@ -20,8 +20,10 @@ package mule.v4.dataweave.converter;
 import common.BallerinaModel;
 import mule.v4.Constants;
 import mule.v4.Context;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -72,6 +74,7 @@ public class DWUtils {
     public static final String PAYLOAD = "payload";
     public static final String UNKNOWN = "unknown";
     public static final String BAL_ANY_TYPE = "any";
+    public static final String BAL_ANYDATA_TYPE = "anydata";
 
     // DataWeave Built-in functions
     public static final String DW_FUNCTION_MAP = "map";
@@ -201,5 +204,12 @@ public class DWUtils {
      */
     public static boolean isArrayLiteral(String expr) {
         return expr.trim().startsWith("[") && expr.trim().endsWith("]");
+    }
+
+    @NotNull
+    static String nextFunctionName(Map<String, Integer> prefixCounters, String namePrefix) {
+        int count = prefixCounters.getOrDefault(namePrefix, 0);
+        prefixCounters.put(namePrefix, count + 1);
+        return count == 0 ? namePrefix : namePrefix + count;
     }
 }

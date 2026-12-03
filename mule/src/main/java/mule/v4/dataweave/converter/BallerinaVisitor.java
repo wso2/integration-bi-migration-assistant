@@ -155,9 +155,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
 
     @Override
     public Void visitBody(DataWeaveParser.BodyContext ctx) {
-        int count = prefixCounters.getOrDefault(namePrefix, 0);
-        String methodName = count == 0 ? namePrefix : namePrefix + count;
-        prefixCounters.put(namePrefix, count + 1);
+        String methodName = DWUtils.nextFunctionName(prefixCounters, namePrefix);
         visitChildren(ctx);
         Expression.BallerinaExpression expr = dwContext.finalizeFunction();
         String outputType = dwContext.currentScriptContext.outputType;

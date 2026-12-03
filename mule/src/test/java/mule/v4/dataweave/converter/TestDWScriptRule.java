@@ -71,7 +71,8 @@ public class TestDWScriptRule {
         Context ctx = TestUtils.createMockContext();
         DWContext dwContext = new DWContext(ctx, new ArrayList<>());
         try {
-            return getFunctionStatement(script, null, dwContext, ctx, "result", "dwTransform");
+            return getFunctionStatement(script, null, dwContext, ctx, "result", "dwTransform")
+                    + ctx.currentFileCtx.balConstructs.functions;
         } catch (DWCodeGenException e) {
             throw new RuntimeException(e);
         }
