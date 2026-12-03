@@ -30,6 +30,7 @@
             <class name="mule.v4.ApiSpecTypesContextTest"/>
             <class name="mule.v4.SuccessResponseTest"/>
             <class name="mule.v4.CheckedResponseTest"/>
+            <class name="mule.v4.RequiredHeaderPresenceTest"/>
             <class name="mule.common.apispec.ApiPoliciesTest"/>
             <class name="mule.v4.ApiPolicyTodoTest"/>
             <class name="mule.v4.ApiSpecTestGeneratorTest"/>

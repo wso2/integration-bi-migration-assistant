@@ -277,6 +277,18 @@ public class MuleToBalConverter {
                 comments);
     }
 
+    private static List<Statement> headerPresenceChecks(SpecResourceSignature signature) {
+        return signature.presenceCheckedHeaders().stream()
+                .<Statement>map(header -> stmtFrom(("if !%s.hasHeader(%s) {\n"
+                        + "    return error http:HeaderBindingError(%s);\n}").formatted(Constants.HTTP_REQUEST_REF,
+                        stringLiteral(header), stringLiteral("no header value found for '" + header + "'"))))
+                .toList();
+    }
+
+    private static String stringLiteral(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     private static void genApiKitSource(Context ctx, Flow flow, ApiKitConfig apiKit, Collection<Service> services,
                                         Service lastHttpService) {
         ctx.inServiceGen = true;
@@ -325,6 +337,7 @@ public class MuleToBalConverter {
                         : "%s: %s, ".formatted(Constants.PAYLOAD_REF, payloadRef))
                 .orElse("");
         List<Statement> bodyStmts = new ArrayList<>();
+        specSignature.ifPresent(signature -> bodyStmts.addAll(headerPresenceChecks(signature)));
         bodyStmts.add(stmtFrom("Context %s = {%s%s: %s%s};".formatted(Constants.CONTEXT_REFERENCE, payloadField,
                 Constants.ATTRIBUTES_REF, getAttributesInitValue(ctx, uriParamsInit),
                 requestCorrelationIdField(ctx, sharesCorrelationId))));
@@ -1304,12 +1317,15 @@ public class MuleToBalConverter {
                 continue;
             }
             SpecResourceSignature.of(operation, loaded.spec().types(), Optional.empty(),
-                    ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> resources.put(
-                    operation, new Resource(operation.method(), withPrefix(resourcePrefix, signature.resourcePath()),
-                            signature.parameters(), Optional.of(Constants.BAL_ERROR_TYPE),
-                            List.of(stmtFrom(("\n// No flow implements this operation of the API spec\n"
-                                    + "return error %s(\"APIKIT:NOT_IMPLEMENTED\");").formatted(
-                                    ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED")))))));
+                    ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> {
+                List<Statement> body = new ArrayList<>(headerPresenceChecks(signature));
+                body.add(stmtFrom(("\n// No flow implements this operation of the API spec\n"
+                        + "return error %s(\"APIKIT:NOT_IMPLEMENTED\");").formatted(
+                        ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED"))));
+                resources.put(operation, new Resource(operation.method(),
+                        withPrefix(resourcePrefix, signature.resourcePath()), signature.parameters(),
+                        Optional.of(Constants.BAL_ERROR_TYPE), body));
+            });
         }
         return resources;
     }

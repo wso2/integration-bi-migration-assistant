@@ -48,9 +48,11 @@ import static mule.v4.ConversionUtils.convertToBalIdentifier;
  * @param parameters    query, header and payload parameters, followed by the request parameter
  * @param uriParamsInit mapping constructor for the {@code uriParams} attribute, keyed by spec parameter name
  * @param payloadRef    name of the payload parameter, when the operation's request body is bound to one
+ * @param presenceCheckedHeaders names of required headers bound as nilable, whose presence the resource body
+ *                               must check
  */
 public record SpecResourceSignature(String resourcePath, List<Parameter> parameters, Optional<String> uriParamsInit,
-                                    Optional<String> payloadRef) {
+                                    Optional<String> payloadRef, List<String> presenceCheckedHeaders) {
 
     private static final String PAYLOAD_NAME = "payload";
     private static final Pattern PATH_PARAM = Pattern.compile("\\{([^}]+)}");
@@ -58,7 +60,9 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
 
     public SpecResourceSignature {
         assert resourcePath != null && parameters != null && uriParamsInit != null && payloadRef != null;
+        assert presenceCheckedHeaders != null;
         parameters = List.copyOf(parameters);
+        presenceCheckedHeaders = List.copyOf(presenceCheckedHeaders);
     }
 
     /**
@@ -108,8 +112,16 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
         List<Parameter> parameters = new ArrayList<>();
         operation.queryParams().forEach(param -> parameters.add(
                 parameter(param, "Query", "@http:Query", false, types, typeGenerator, usedNames)));
-        operation.headers().forEach(param -> parameters.add(
-                parameter(param, "Header", "@http:Header", true, types, typeGenerator, usedNames)));
+        List<String> presenceCheckedHeaders = new ArrayList<>();
+        for (ApiSpec.Parameter header : operation.headers()) {
+            Parameter parameter = parameter(header, "Header", "@http:Header", true, types, typeGenerator, usedNames);
+            if (parameter.type().toString().equals("string")) {
+                parameter = new Parameter(parameter.name(), typeFrom("string?"), parameter.defaultExpr(),
+                        parameter.annotation());
+                presenceCheckedHeaders.add(header.name());
+            }
+            parameters.add(parameter);
+        }
         payloadType.ifPresent(type -> parameters.add(new Parameter(payloadName.orElseThrow(), typeFrom(
                 recordPayloadType(type, operation.requestBodies().get(payloadMediaType.get()), typeGenerator)))
                 .withAnnotation("@http:Payload")));
@@ -118,7 +130,7 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
         return Optional.of(new SpecResourceSignature(segments.isEmpty() ? "." : String.join("/", segments),
                 parameters,
                 uriParamsInit.isEmpty() ? Optional.empty() : Optional.of(mappingConstructor(uriParamsInit)),
-                payloadName));
+                payloadName, presenceCheckedHeaders));
     }
 
     private static Optional<String> payloadMediaType(Operation operation, Optional<String> flowMediaType) {
