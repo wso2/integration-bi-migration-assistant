@@ -76,7 +76,8 @@ public class RequiredHeaderPresenceTest {
         int resource = indexOf("resource function get api/orders(string? status, "
                 + "@http:Header {name: \"client-id\"} string? clientId, http:Request request) returns error {");
         int check = indexOf("if !request.hasHeader(\"client-id\") {");
-        int bindingError = indexOf("return error http:HeaderBindingError(\"no header value found for 'client-id'\");");
+        int bindingError = indexOf(
+                "return error HeaderBindingBadRequestError(\"no header value found for 'client-id'\");");
         int notImplemented = mainBal.indexOf("return error APIKIT__NOT_IMPLEMENTED(", resource);
         Assert.assertTrue(resource < check && check < bindingError && bindingError < notImplemented, mainBal);
     }

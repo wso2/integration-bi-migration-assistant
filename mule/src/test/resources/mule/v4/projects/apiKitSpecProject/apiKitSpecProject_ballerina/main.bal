@@ -90,10 +90,10 @@ service http:InterceptableService / on http\-listener\-config {
 
     resource function post api/orders/[string orderId]/notes(@http:Header {name: "client_id"} string? clientId, @http:Header {name: "client_secret"} string? clientSecret, @http:Payload Note payload, http:Request request) returns http:Response|error {
         if !request.hasHeader("client_id") {
-            return error http:HeaderBindingError("no header value found for 'client_id'");
+            return error HeaderBindingBadRequestError("no header value found for 'client_id'");
         }
         if !request.hasHeader("client_secret") {
-            return error http:HeaderBindingError("no header value found for 'client_secret'");
+            return error HeaderBindingBadRequestError("no header value found for 'client_secret'");
         }
         Context ctx = {payload, attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Adding note ${ctx.payload.toString()}`);

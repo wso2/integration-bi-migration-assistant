@@ -125,6 +125,7 @@ public class MuleToBalConverter {
             Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF);
     private static final String RESPONSE_REF_EXPR = "(" + RESPONSE_EXPR + ")";
     private static final String STATUS_CODE_VAR = "statusCode";
+    private static final String MISSING_HEADER_ERROR_TYPE = "HeaderBindingBadRequestError";
     private static final Parameter REQUEST_CONTEXT_PARAM = new Parameter(Constants.REQUEST_CONTEXT_REF,
             typeFrom(Constants.HTTP_REQUEST_CONTEXT_TYPE));
 
@@ -277,12 +278,28 @@ public class MuleToBalConverter {
                 comments);
     }
 
-    private static List<Statement> headerPresenceChecks(SpecResourceSignature signature) {
+    private static List<Statement> headerPresenceChecks(Context ctx, SpecResourceSignature signature) {
+        if (signature.presenceCheckedHeaders().isEmpty()) {
+            return List.of();
+        }
+        String errorType = declareMissingHeaderErrorType(ctx);
         return signature.presenceCheckedHeaders().stream()
                 .<Statement>map(header -> stmtFrom(("if !%s.hasHeader(%s) {\n"
-                        + "    return error http:HeaderBindingError(%s);\n}").formatted(Constants.HTTP_REQUEST_REF,
-                        stringLiteral(header), stringLiteral("no header value found for '" + header + "'"))))
+                        + "    return error %s(%s);\n}").formatted(Constants.HTTP_REQUEST_REF, stringLiteral(header),
+                        errorType, stringLiteral("no header value found for '" + header + "'"))))
                 .toList();
+    }
+
+    // A resource that returns a plain http:HeaderBindingError is answered with 500, where the binding error it
+    // replaces was answered with 400; the BadRequestError classification restores the 400 when no APIkit error
+    // handler answers it, and the HeaderBindingError identity keeps it routed to APIKIT:BAD_REQUEST handlers
+    private static String declareMissingHeaderErrorType(Context ctx) {
+        if (!ctx.projectCtx.typeDefExists(MISSING_HEADER_ERROR_TYPE)) {
+            ctx.currentFileCtx.balConstructs.typeDefs.put(MISSING_HEADER_ERROR_TYPE, new ModuleTypeDef(
+                    MISSING_HEADER_ERROR_TYPE, typeFrom("http:HeaderBindingError & httpscerr:BadRequestError")));
+            ctx.addImport(new Import(Constants.ORG_BALLERINA, "http.httpscerr"));
+        }
+        return MISSING_HEADER_ERROR_TYPE;
     }
 
     private static String stringLiteral(String value) {
@@ -337,7 +354,7 @@ public class MuleToBalConverter {
                         : "%s: %s, ".formatted(Constants.PAYLOAD_REF, payloadRef))
                 .orElse("");
         List<Statement> bodyStmts = new ArrayList<>();
-        specSignature.ifPresent(signature -> bodyStmts.addAll(headerPresenceChecks(signature)));
+        specSignature.ifPresent(signature -> bodyStmts.addAll(headerPresenceChecks(ctx, signature)));
         bodyStmts.add(stmtFrom("Context %s = {%s%s: %s%s};".formatted(Constants.CONTEXT_REFERENCE, payloadField,
                 Constants.ATTRIBUTES_REF, getAttributesInitValue(ctx, uriParamsInit),
                 requestCorrelationIdField(ctx, sharesCorrelationId))));
@@ -1318,7 +1335,7 @@ public class MuleToBalConverter {
             }
             SpecResourceSignature.of(operation, loaded.spec().types(), Optional.empty(),
                     ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> {
-                List<Statement> body = new ArrayList<>(headerPresenceChecks(signature));
+                List<Statement> body = new ArrayList<>(headerPresenceChecks(ctx, signature));
                 body.add(stmtFrom(("\n// No flow implements this operation of the API spec\n"
                         + "return error %s(\"APIKIT:NOT_IMPLEMENTED\");").formatted(
                         ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED"))));

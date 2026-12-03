@@ -1,11 +1,14 @@
 import ballerina/constraint;
 import ballerina/http;
+import ballerina/http.httpscerr;
 
 public type APIKIT__NOT_FOUND distinct error;
 
 public type APIKIT__NOT_IMPLEMENTED distinct error;
 
 public type APIKIT__BAD_REQUEST distinct error;
+
+public type HeaderBindingBadRequestError http:HeaderBindingError & httpscerr:BadRequestError;
 
 public type Vars record {|
     json outboundHeaders?;
