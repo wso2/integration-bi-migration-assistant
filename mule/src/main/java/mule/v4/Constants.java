@@ -99,6 +99,9 @@ public class Constants {
     public static final String FUNC_GET_OPTIONAL_HEADER = "getOptionalHeader";
     public static final String FUNC_GET_CORRELATION_ID = "getCorrelationId";
     public static final String FUNC_GET_SHARED_CORRELATION_ID = "getSharedCorrelationId";
+    public static final String FUNC_CHECK_HTTP_RESPONSE_STATUS = "checkHttpResponseStatus";
+    public static final String HTTP_RESPONSE_ERROR_TYPE = "HttpResponseError";
+    public static final String HTTP_DEFAULT_SUCCESS_STATUS_CODES = "200..399";
     public static final String REQUEST_CONTEXT_REF = "requestContext";
     public static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
     public static final String SEND_CORRELATION_ID_NEVER = "NEVER";
