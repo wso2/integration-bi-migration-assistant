@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -354,9 +355,8 @@ public class MuleConfigReader {
     }
 
     private static void recordAnypointMqUse(Context ctx) {
-        if (!ctx.readingStoppedMqFlow) {
-            ctx.projectCtx.runningFlowUsesAnypointMq = true;
-        }
+        ctx.readingFlowName.ifPresentOrElse(ctx.projectCtx.flowsUsingAnypointMq::add,
+                () -> ctx.projectCtx.runningFlowUsesAnypointMq = true);
     }
 
     // Components
@@ -543,7 +543,10 @@ public class MuleConfigReader {
         String flowName = flowElement.getAttribute("name");
         boolean stopped = "stopped".equals(flowElement.getAttribute("initialState"));
         // Only a stopped Anypoint MQ subscriber flow is left unstarted by the converter; other stopped flows still run
-        ctx.readingStoppedMqFlow = stopped && hasAnypointMqSubscriberSource(flowElement);
+        if (!stopped || !hasAnypointMqSubscriberSource(flowElement)) {
+            ctx.projectCtx.runningFlows.add(flowName);
+        }
+        ctx.readingFlowName = Optional.of(flowName);
 
         MuleRecord source = null;
         List<MuleRecord> flowBlocks = new ArrayList<>();
@@ -576,7 +579,7 @@ public class MuleConfigReader {
                 }
             }
         } finally {
-            ctx.readingStoppedMqFlow = false;
+            ctx.readingFlowName = Optional.empty();
         }
 
         MuleRecord finalSource = source;
@@ -609,10 +612,15 @@ public class MuleConfigReader {
         String flowName = flowElement.getAttribute("name");
 
         List<MuleRecord> flowBlocks = new ArrayList<>();
-        while (mFlowElement.peekChild() != null) {
-            MuleElement muleElement = mFlowElement.consumeChild();
-            MuleRecord muleRec = readBlock(ctx, muleElement);
-            flowBlocks.add(muleRec);
+        ctx.readingFlowName = Optional.of(flowName);
+        try {
+            while (mFlowElement.peekChild() != null) {
+                MuleElement muleElement = mFlowElement.consumeChild();
+                MuleRecord muleRec = readBlock(ctx, muleElement);
+                flowBlocks.add(muleRec);
+            }
+        } finally {
+            ctx.readingFlowName = Optional.empty();
         }
 
         return new SubFlow(flowName, flowBlocks);
@@ -963,6 +971,10 @@ public class MuleConfigReader {
     private static FlowReference readFlowReference(Context ctx, MuleElement muleElement) {
         Element element = muleElement.getElement();
         String flowName = element.getAttribute("name");
+        // A flow-ref outside any flow, as in a global error handler, can run whenever the application does
+        ctx.readingFlowName.ifPresentOrElse(
+                caller -> ctx.projectCtx.flowRefTargets.computeIfAbsent(caller, k -> new HashSet<>()).add(flowName),
+                () -> ctx.projectCtx.runningFlows.add(flowName));
         return new FlowReference(flowName);
     }
 

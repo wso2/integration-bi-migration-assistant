@@ -45,6 +45,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -90,7 +91,7 @@ public class Context extends ContextBase {
     private final Map<File, FileContext> fileContexts = new HashMap<>();
     private final Map<File, mule.common.MUnitModel.TestSuite> munitParseResults = new HashMap<>();
     public BallerinaModel.Expression.VariableReference jmsCaller;
-    public boolean readingStoppedMqFlow;
+    public Optional<String> readingFlowName = Optional.empty();
     public List<BallerinaModel.ObjectField> serviceFields = new ArrayList<>();
     public List<BallerinaModel.Statement> initFunctionBody = new ArrayList<>();
     public Map<JMSMessageProducerLookupKey, BallerinaModel.Expression.VariableReference> messageProducers =
@@ -210,10 +211,29 @@ public class Context extends ContextBase {
         loadApiSpecs();
         checkApiContracts();
         createApiTypeGenerators();
+        if (!projectCtx.runningFlowUsesAnypointMq) {
+            projectCtx.runningFlowUsesAnypointMq = runningFlowReachesAnypointMq();
+        }
         // The HTTP sources set the ID, and they are converted before the flows of other files that read it
         if (!projectCtx.usesCorrelationId) {
             projectCtx.usesCorrelationId = readsCorrelationId();
         }
+    }
+
+    private boolean runningFlowReachesAnypointMq() {
+        Set<String> reached = new HashSet<>();
+        ArrayDeque<String> pending = new ArrayDeque<>(projectCtx.runningFlows);
+        while (!pending.isEmpty()) {
+            String flowName = pending.pop();
+            if (!reached.add(flowName)) {
+                continue;
+            }
+            if (projectCtx.flowsUsingAnypointMq.contains(flowName)) {
+                return true;
+            }
+            pending.addAll(projectCtx.flowRefTargets.getOrDefault(flowName, Set.of()));
+        }
+        return false;
     }
 
     // The converter reads DataWeave from the XML files and from the .dwl files of the resources directory
@@ -456,6 +476,11 @@ public class Context extends ContextBase {
         public final Map<String, String> fileWorkingDirConfigNames = new HashMap<>();
         // Whether the converted code reads or sends the event's correlation ID; known before any code is converted
         public boolean usesCorrelationId = false;
+        // Anypoint MQ use is kept per flow and sub-flow, since a flow-ref can reach one in another file; whether a
+        // running flow reaches any is resolved once every file is read
+        public final Set<String> runningFlows = new HashSet<>();
+        public final Set<String> flowsUsingAnypointMq = new HashSet<>();
+        public final Map<String, Set<String>> flowRefTargets = new HashMap<>();
         public boolean runningFlowUsesAnypointMq = false;
         // Whether the converted code reads the whole vars container, which needs the Context vars field even when no
         // named variable is declared

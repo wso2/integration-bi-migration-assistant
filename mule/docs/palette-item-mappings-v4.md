@@ -8165,6 +8165,77 @@ service "mq_config" on mq_config {
 
 ```
 
+- ### Http Sub Flow Mq Publish
+
+**Input (http_sub_flow_mq_publish.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/anypoint-mq http://www.mulesoft.org/schema/mule/anypoint-mq/current/mule-anypoint-mq.xsd">
+    <http:listener-config name="http_config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <anypoint-mq:config name="mq_config">
+        <anypoint-mq:connection clientId="mq-client" clientSecret="mq-secret" />
+    </anypoint-mq:config>
+    <flow name="ordersApiFlow">
+        <http:listener config-ref="http_config" path="/orders"/>
+        <flow-ref name="publishOrderSubFlow"/>
+    </flow>
+    <sub-flow name="publishOrderSubFlow">
+        <anypoint-mq:publish config-ref="mq_config" destination="QUEUE.ORDER.UPSERT"/>
+    </sub-flow>
+</mule>
+
+```
+**Output (http_sub_flow_mq_publish.bal):**
+```ballerina
+import ballerina/http;
+import ballerinax/java.jms;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string JMS_PROVIDER_URL = ?;
+jms:ConnectionConfiguration mq_configConfig = {initialContextFactory: "org.apache.activemq.jndi.ActiveMQInitialContextFactory", providerUrl: JMS_PROVIDER_URL};
+public listener http:Listener http_config = new (8081);
+
+service / on http_config {
+    function init() returns error? {
+    }
+
+    resource function default orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+        publishOrderSubFlow(ctx);
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function publishOrderSubFlow(Context ctx) {
+    jms:Connection connection0 = check new (mq_configConfig);
+    jms:Session session0 = check connection0->createSession();
+    jms:MessageProducer producer0 = check session0.createProducer({'type: jms:QUEUE, name: "QUEUE.ORDER.UPSERT"});
+}
+
+```
+
 - ### Mq Publish In Apikit Service
 
 **Input (mq_publish_in_apikit_service.xml):**
@@ -8556,6 +8627,90 @@ service / on http_config {
 
 public function ordersInboundFlow(Context ctx) returns error? {
     // TODO: flow 'ordersInboundFlow' has initialState="stopped", so no listener is created for queue 'QUEUE.ORDER.INBOUND'. To start it, add a jms:Listener service whose onMessage builds a Context with attributes.jmsMessage and calls this function.
+    jms:Connection connection0 = check new (mq_configConfig);
+    jms:Session session0 = check connection0->createSession();
+    jms:MessageProducer producer0 = check session0.createProducer({'type: jms:QUEUE, name: "QUEUE.ORDER.UPSERT"});
+}
+
+```
+
+- ### Stopped Mq Subscriber Sub Flow Publish
+
+**Input (stopped_mq_subscriber_sub_flow_publish.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/anypoint-mq http://www.mulesoft.org/schema/mule/anypoint-mq/current/mule-anypoint-mq.xsd">
+    <http:listener-config name="http_config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <anypoint-mq:config name="mq_config">
+        <anypoint-mq:connection clientId="mq-client" clientSecret="mq-secret" />
+    </anypoint-mq:config>
+    <flow name="ordersApiFlow">
+        <http:listener config-ref="http_config" path="/orders"/>
+        <set-payload value='{"status": "ok"}' mimeType="application/json"/>
+    </flow>
+    <flow name="ordersInboundFlow" initialState="stopped">
+        <anypoint-mq:subscriber config-ref="mq_config" destination="QUEUE.ORDER.INBOUND"/>
+        <flow-ref name="publishOrderSubFlow"/>
+    </flow>
+    <sub-flow name="publishOrderSubFlow">
+        <anypoint-mq:publish config-ref="mq_config" destination="QUEUE.ORDER.UPSERT"/>
+    </sub-flow>
+</mule>
+
+```
+**Output (stopped_mq_subscriber_sub_flow_publish.bal):**
+```ballerina
+import ballerina/http;
+import ballerinax/java.jms;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+    jms:Message jmsMessage?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+|};
+
+configurable string JMS_PROVIDER_URL = "tcp://localhost:61616";
+jms:ConnectionConfiguration mq_configConfig = {initialContextFactory: "org.apache.activemq.jndi.ActiveMQInitialContextFactory", providerUrl: JMS_PROVIDER_URL};
+public listener http:Listener http_config = new (8081);
+
+service / on http_config {
+    function init() returns error? {
+    }
+
+    resource function default orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}};
+
+        // set payload
+        string payload0 = "{\"status\": \"ok\"}";
+        ctx.payload = payload0;
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+public function ordersInboundFlow(Context ctx) returns error? {
+    // TODO: flow 'ordersInboundFlow' has initialState="stopped", so no listener is created for queue 'QUEUE.ORDER.INBOUND'. To start it, add a jms:Listener service whose onMessage builds a Context with attributes.jmsMessage and calls this function.
+    publishOrderSubFlow(ctx);
+}
+
+public function publishOrderSubFlow(Context ctx) {
     jms:Connection connection0 = check new (mq_configConfig);
     jms:Session session0 = check connection0->createSession();
     jms:MessageProducer producer0 = check session0.createProducer({'type: jms:QUEUE, name: "QUEUE.ORDER.UPSERT"});
