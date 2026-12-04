@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/anypoint-mq http://www.mulesoft.org/schema/mule/anypoint-mq/current/mule-anypoint-mq.xsd">
+    <http:listener-config name="http_config" doc:name="HTTP Listener config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <anypoint-mq:config name="mq_config" doc:name="Anypoint MQ Config">
+        <anypoint-mq:connection clientId="mq-client" clientSecret="mq-secret" />
+    </anypoint-mq:config>
+    <flow name="ordersApiFlow">
+        <http:listener doc:name="Listener" config-ref="http_config" path="/orders"/>
+        <set-payload value='{"status": "ok"}' mimeType="application/json"/>
+    </flow>
+    <flow name="ordersInboundFlow" initialState="stopped">
+        <anypoint-mq:subscriber doc:name="MQ Subscriber" config-ref="mq_config" destination="QUEUE.ORDER.INBOUND" acknowledgementMode="AUTO"/>
+        <anypoint-mq:publish doc:name="Publish" config-ref="mq_config" destination="QUEUE.ORDER.UPSERT"/>
+    </flow>
+</mule>

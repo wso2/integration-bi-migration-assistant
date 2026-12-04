@@ -97,6 +97,11 @@ public class TestConverter {
         assertProjectConversion("correlationIdProject");
     }
 
+    @Test(description = "Test converting a project with running and stopped Anypoint MQ flows in different files")
+    public void testMqProjectConversion() throws IOException {
+        assertProjectConversion("mqProject");
+    }
+
     private void assertProjectConversion(String projectName) throws IOException {
         assertProjectConversion(projectName, false, projectName + "_ballerina");
     }

@@ -71,6 +71,7 @@ import static mule.v4.ConversionUtils.convertToUnsupportedTODO;
 import static mule.v4.ConversionUtils.genQueryParam;
 import static mule.v4.ConversionUtils.getBallerinaClientResourcePath;
 import static mule.v4.ConversionUtils.inferTypeFromBalExpr;
+import static mule.v4.MuleToBalConverter.addJmsProviderUrlConfigVar;
 import static mule.v4.MuleToBalConverter.getJmsConnectionConfig;
 import static mule.v4.converter.MELConverter.convertMELToBal;
 import static mule.v4.converter.MuleConfigConverter.ConversionResult.FailClauseResult;
@@ -506,16 +507,15 @@ public class MuleConfigConverter {
             Context ctx,
             List<Statement> stmtBuffer,
             Context.JMSMessageProducerLookupKey key) {
-        // Add configurable variable for JMS provider URL
-        String jmsProviderUrlVar = "JMS_PROVIDER_URL";
-        ConversionUtils.addConfigVarEntry(ctx, jmsProviderUrlVar, null);
+        addJmsProviderUrlConfigVar(ctx);
 
         var mqConfigRef = key.connectionConfig();
         var destination = key.destination();
         // Get JMS connection config
         BallerinaModel.Expression.VariableReference jmsConnectionConfig =
                 getJmsConnectionConfig(ctx,
-                        new BallerinaModel.Expression.VariableReference(jmsProviderUrlVar), mqConfigRef);
+                        new BallerinaModel.Expression.VariableReference(Constants.JMS_PROVIDER_URL_VAR),
+                        mqConfigRef);
 
         Statement.VarDeclStatment connection = new Statement.VarDeclStatment(JMS_CONNECTION_TYPE,
                 "connection" + ctx.projectCtx.counters.jmsConnectionCount++,

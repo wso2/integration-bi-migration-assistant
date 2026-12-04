@@ -166,7 +166,7 @@ public class MuleToBalConverter {
                             case ApiKitConfig apiKit ->
                                     genApiKitSource(ctx, flow, apiKit, services, ctx.projectCtx.lastHttpService);
                             case AnypointMqSubscriber mqSubscriber ->
-                                    genAnypointMqSource(ctx, flow, mqSubscriber, services, listeners);
+                                    genAnypointMqSource(ctx, flow, mqSubscriber, services, listeners, functions);
                             case PubSubMessageListener pubSubListener ->
                                     genPubSubSource(ctx, flow, pubSubListener, services, listeners);
                             case FileListener fileListener ->
@@ -549,8 +549,8 @@ public class MuleToBalConverter {
     }
 
     private static void genAnypointMqSource(Context ctx, Flow flow, AnypointMqSubscriber mqSubscriber,
-                                            Collection<Service> services, List<Listener> listeners) {
-        ctx.inServiceGen = true;
+                                            Collection<Service> services, List<Listener> listeners,
+                                            Set<Function> functions) {
         ctx.attributesOrigin = Context.AttributesOrigin.ANYPOINT_MQ;
         ctx.projectCtx.attributes.put(Constants.URI_PARAMS_REF, "map<string>");
         ctx.projectCtx.attributes.put(JMS_MESSAGE_REF, Constants.JMS_MESSAGE_TYPE);
@@ -558,16 +558,24 @@ public class MuleToBalConverter {
         // Add JMS import
         ctx.currentFileCtx.balConstructs.imports.add(new Import(Constants.ORG_BALLERINAX, Constants.MODULE_JMS));
 
-        // Add configurable variable for JMS provider URL (null value generates "?")
-        String jmsProviderUrlVar = "JMS_PROVIDER_URL";
-        ConversionUtils.addConfigVarEntry(ctx, jmsProviderUrlVar, null);
+        // Mule never starts this flow, and a JMS listener that cannot connect would stop the whole application
+        if (flow.stopped()) {
+            genStoppedAnypointMqFlowFunction(ctx, flow, mqSubscriber, functions);
+            ctx.resetServiceState();
+            return;
+        }
+
+        ctx.inServiceGen = true;
+
+        addJmsProviderUrlConfigVar(ctx);
 
         String serviceName = "\"" + escapeIdentifier(mqSubscriber.configRef()) + "\"";
 
         String listenerName = convertToBalIdentifier(mqSubscriber.configRef());
         // Listener name from config-ref
         VariableReference jmsListenerConfig =
-                getJmsConnectionConfig(ctx, new VariableReference(jmsProviderUrlVar), mqSubscriber.configRef());
+                getJmsConnectionConfig(ctx, new VariableReference(Constants.JMS_PROVIDER_URL_VAR),
+                        mqSubscriber.configRef());
 
         // Create JMS Listener using the BallerinaModel
         Listener.JMSListener jmsListener =
@@ -599,6 +607,29 @@ public class MuleToBalConverter {
                         "TODO: placeholder jms listener for %s".formatted(mqSubscriber.configRef()))));
         services.add(service);
         ctx.resetServiceState();
+    }
+
+    private static void genStoppedAnypointMqFlowFunction(Context ctx, Flow flow, AnypointMqSubscriber mqSubscriber,
+                                                         Set<Function> functions) {
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.Comment(("TODO: flow '%s' has initialState=\"stopped\", so no listener is created " +
+                "for queue '%s'. To start it, add a jms:Listener service whose onMessage builds a Context with " +
+                "attributes.jmsMessage and calls this function.")
+                .formatted(flow.name(), mqSubscriber.destination())));
+        body.addAll(convertTopLevelMuleBlocks(ctx, flow.flowBlocks()));
+        functions.add(Function.publicFunction(convertToBalIdentifier(flow.name()),
+                Constants.FUNC_PARAMS_WITH_CONTEXT, typeFrom("error?"), body));
+    }
+
+    // Declared once for the whole project, since every file is in one module. A required configurable stops the
+    // whole application when Config.toml leaves it unset, so it is required only when a flow Mule starts needs it
+    public static void addJmsProviderUrlConfigVar(Context ctx) {
+        String varName = Constants.JMS_PROVIDER_URL_VAR;
+        if (ctx.projectCtx.configurableVarExists(varName)) {
+            return;
+        }
+        ConversionUtils.addConfigVarEntry(ctx, varName,
+                ctx.projectCtx.runningFlowUsesAnypointMq ? null : Constants.DEFAULT_JMS_PROVIDER_URL);
     }
 
     public static @NotNull VariableReference getJmsConnectionConfig(Context ctx,

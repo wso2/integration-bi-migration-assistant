@@ -114,6 +114,8 @@ public class Constants {
     public static final String JMS_MESSAGE_TYPE = "jms:Message";
     public static final String JMS_CALLER_TYPE = "jms:Caller";
     public static final String JMS_CONNECTION_CONFIGURATION_TYPE = "jms:ConnectionConfiguration";
+    public static final String JMS_PROVIDER_URL_VAR = "JMS_PROVIDER_URL";
+    public static final String DEFAULT_JMS_PROVIDER_URL = "tcp://localhost:61616";
     public static final String PUBSUB_MESSAGE_TYPE = "pubsub:Message";
     public static final String PUBSUB_CALLER_TYPE = "pubsub:Caller";
     public static final String FILE_EVENT_TYPE = "file:FileEvent";

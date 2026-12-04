@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -251,6 +252,7 @@ public class MuleConfigReader {
                 return readScheduler(ctx, muleElement);
             }
             case MuleXMLTag.ANYPOINT_MQ_SUBSCRIBER -> {
+                recordAnypointMqUse(ctx);
                 return readAnypointMqSubscriber(ctx, muleElement);
             }
             case MuleXMLTag.PUBSUB_MESSAGE_LISTENER -> {
@@ -343,12 +345,18 @@ public class MuleConfigReader {
                 return readAnypointMqAck(ctx, muleElement);
             }
             case MuleXMLTag.ANYPOINT_MQ_PUBLISH -> {
+                recordAnypointMqUse(ctx);
                 return readAnypointMqPublish(ctx, muleElement);
             }
             default -> {
                 return readUnsupportedBlock(ctx, muleElement);
             }
         }
+    }
+
+    private static void recordAnypointMqUse(Context ctx) {
+        ctx.readingFlowName.ifPresentOrElse(ctx.projectCtx.flowsUsingAnypointMq::add,
+                () -> ctx.projectCtx.runningFlowUsesAnypointMq = true);
     }
 
     // Components
@@ -533,35 +541,45 @@ public class MuleConfigReader {
     public static Flow readFlow(Context ctx, MuleElement mFlowElement) {
         Element flowElement = mFlowElement.getElement();
         String flowName = flowElement.getAttribute("name");
+        boolean stopped = "stopped".equals(flowElement.getAttribute("initialState"));
+        // Only a stopped Anypoint MQ subscriber flow is left unstarted by the converter; other stopped flows still run
+        if (!stopped || !hasAnypointMqSubscriberSource(flowElement)) {
+            ctx.projectCtx.runningFlows.add(flowName);
+        }
+        ctx.readingFlowName = Optional.of(flowName);
 
         MuleRecord source = null;
         List<MuleRecord> flowBlocks = new ArrayList<>();
 
-        while (mFlowElement.peekChild() != null) {
-            MuleElement child = mFlowElement.consumeChild();
-            Element element = child.getElement();
-            if (element.getTagName().equals(MuleXMLTag.HTTP_LISTENER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else if (element.getTagName().equals(MuleXMLTag.VM_LISTENER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else if (element.getTagName().equals(MuleXMLTag.SCHEDULER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else if (element.getTagName().equals(MuleXMLTag.ANYPOINT_MQ_SUBSCRIBER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else if (element.getTagName().equals(MuleXMLTag.PUBSUB_MESSAGE_LISTENER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else if (element.getTagName().equals(MuleXMLTag.FILE_LISTENER.tag())) {
-                assert source == null;
-                source = readBlock(ctx, child);
-            } else {
-                MuleRecord muleRec = readBlock(ctx, child);
-                flowBlocks.add(muleRec);
+        try {
+            while (mFlowElement.peekChild() != null) {
+                MuleElement child = mFlowElement.consumeChild();
+                Element element = child.getElement();
+                if (element.getTagName().equals(MuleXMLTag.HTTP_LISTENER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else if (element.getTagName().equals(MuleXMLTag.VM_LISTENER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else if (element.getTagName().equals(MuleXMLTag.SCHEDULER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else if (element.getTagName().equals(MuleXMLTag.ANYPOINT_MQ_SUBSCRIBER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else if (element.getTagName().equals(MuleXMLTag.PUBSUB_MESSAGE_LISTENER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else if (element.getTagName().equals(MuleXMLTag.FILE_LISTENER.tag())) {
+                    assert source == null;
+                    source = readBlock(ctx, child);
+                } else {
+                    MuleRecord muleRec = readBlock(ctx, child);
+                    flowBlocks.add(muleRec);
+                }
             }
+        } finally {
+            ctx.readingFlowName = Optional.empty();
         }
 
         MuleRecord finalSource = source;
@@ -575,7 +593,18 @@ public class MuleConfigReader {
             sourceSupplier = Optional::empty;
         }
 
-        return new Flow(flowName, sourceSupplier, flowBlocks);
+        return new Flow(flowName, sourceSupplier, flowBlocks, stopped);
+    }
+
+    private static boolean hasAnypointMqSubscriberSource(Element flowElement) {
+        NodeList children = flowElement.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child
+                    && child.getTagName().equals(MuleXMLTag.ANYPOINT_MQ_SUBSCRIBER.tag())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static SubFlow readSubFlow(Context ctx, MuleElement mFlowElement) {
@@ -583,10 +612,15 @@ public class MuleConfigReader {
         String flowName = flowElement.getAttribute("name");
 
         List<MuleRecord> flowBlocks = new ArrayList<>();
-        while (mFlowElement.peekChild() != null) {
-            MuleElement muleElement = mFlowElement.consumeChild();
-            MuleRecord muleRec = readBlock(ctx, muleElement);
-            flowBlocks.add(muleRec);
+        ctx.readingFlowName = Optional.of(flowName);
+        try {
+            while (mFlowElement.peekChild() != null) {
+                MuleElement muleElement = mFlowElement.consumeChild();
+                MuleRecord muleRec = readBlock(ctx, muleElement);
+                flowBlocks.add(muleRec);
+            }
+        } finally {
+            ctx.readingFlowName = Optional.empty();
         }
 
         return new SubFlow(flowName, flowBlocks);
@@ -937,6 +971,10 @@ public class MuleConfigReader {
     private static FlowReference readFlowReference(Context ctx, MuleElement muleElement) {
         Element element = muleElement.getElement();
         String flowName = element.getAttribute("name");
+        // A flow-ref outside any flow, as in a global error handler, can run whenever the application does
+        ctx.readingFlowName.ifPresentOrElse(
+                caller -> ctx.projectCtx.flowRefTargets.computeIfAbsent(caller, k -> new HashSet<>()).add(flowName),
+                () -> ctx.projectCtx.runningFlows.add(flowName));
         return new FlowReference(flowName);
     }
 
