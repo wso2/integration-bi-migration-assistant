@@ -1,4 +1,5 @@
 import ballerina/http;
+import ballerina/log;
 import ballerina/uuid;
 
 public type Attributes record {|
@@ -32,6 +33,8 @@ service http:InterceptableService / on listener_config {
             ctx.payload = payload0;
         } on fail error err {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
 
             // set payload
             anydata payload1 = {"message": err.message(), correlationId: ctx.correlationId};
@@ -59,6 +62,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

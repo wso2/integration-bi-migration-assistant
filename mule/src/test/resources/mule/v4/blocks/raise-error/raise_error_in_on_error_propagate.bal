@@ -26,6 +26,9 @@ service / on HTTP_Listener_config {
             log:printInfo("Looking up order");
         } on fail error err {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             log:printError("Order lookup failed");
             fail error APP__FAILED("Order lookup failed");
         }
