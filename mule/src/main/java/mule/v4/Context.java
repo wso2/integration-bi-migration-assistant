@@ -90,6 +90,7 @@ public class Context extends ContextBase {
     private final Map<File, FileContext> fileContexts = new HashMap<>();
     private final Map<File, mule.common.MUnitModel.TestSuite> munitParseResults = new HashMap<>();
     public BallerinaModel.Expression.VariableReference jmsCaller;
+    public boolean readingStoppedMqFlow;
     public List<BallerinaModel.ObjectField> serviceFields = new ArrayList<>();
     public List<BallerinaModel.Statement> initFunctionBody = new ArrayList<>();
     public Map<JMSMessageProducerLookupKey, BallerinaModel.Expression.VariableReference> messageProducers =
@@ -455,6 +456,7 @@ public class Context extends ContextBase {
         public final Map<String, String> fileWorkingDirConfigNames = new HashMap<>();
         // Whether the converted code reads or sends the event's correlation ID; known before any code is converted
         public boolean usesCorrelationId = false;
+        public boolean runningFlowUsesAnypointMq = false;
         // Whether the converted code reads the whole vars container, which needs the Context vars field even when no
         // named variable is declared
         public boolean readsVarsContainer = false;

@@ -64,4 +64,14 @@ public class MqSubscriberTest extends AbstractBlockTest {
         testMule4ToBal("mq-subscriber/mq_subscriber_with_header_access.xml",
                 "mq-subscriber/mq_subscriber_with_header_access.bal");
     }
+
+    @Test
+    public void testStoppedMqSubscriber() {
+        testMule4ToBal("mq-subscriber/stopped_mq_subscriber.xml", "mq-subscriber/stopped_mq_subscriber.bal");
+    }
+
+    @Test
+    public void testStoppedHttpMqPublish() {
+        testMule4ToBal("mq-subscriber/stopped_http_mq_publish.xml", "mq-subscriber/stopped_http_mq_publish.bal");
+    }
 }

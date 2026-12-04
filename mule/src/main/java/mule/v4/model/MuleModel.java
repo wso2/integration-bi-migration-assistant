@@ -220,10 +220,11 @@ public record MuleModel() {
 
     // Scopes
     public record Flow(Kind kind, String name, Supplier<Optional<MuleRecord>> sourceSupplier,
-            List<MuleRecord> flowBlocks)
+            List<MuleRecord> flowBlocks, boolean stopped)
             implements MuleRecord {
-        public Flow(String name, Supplier<Optional<MuleRecord>> sourceSupplier, List<MuleRecord> flowBlocks) {
-            this(Kind.FLOW, name, sourceSupplier, flowBlocks);
+        public Flow(String name, Supplier<Optional<MuleRecord>> sourceSupplier, List<MuleRecord> flowBlocks,
+                    boolean stopped) {
+            this(Kind.FLOW, name, sourceSupplier, flowBlocks, stopped);
         }
 
         public Optional<MuleRecord> source() {
