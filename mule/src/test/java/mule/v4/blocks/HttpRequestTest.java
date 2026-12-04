@@ -176,6 +176,17 @@ public class HttpRequestTest extends AbstractBlockTest {
                 "http-request/http_request_with_type_coercion_in_headers.bal");
     }
 
+    @Test
+    public void testHttpRequestErrorStatus() {
+        testMule4ToBal("http-request/http_request_error_status.xml", "http-request/http_request_error_status.bal");
+    }
+
+    @Test
+    public void testHttpRequestStatusValidator() {
+        testMule4ToBal("http-request/http_request_status_validator.xml",
+                "http-request/http_request_status_validator.bal");
+    }
+
     // TODO: due to some reason depends on the order, fix it
     @Test(enabled = false)
     public void testHttpRequestWithMelConfig() {

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+    <http:request-config name="backend_config">
+        <http:request-connection host="localhost" port="8082"/>
+    </http:request-config>
+    <flow name="ordersFlow">
+        <http:listener config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/orders">
+            <http:response-validator>
+                <http:success-status-code-validator values="200..299,404"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="customersFlow">
+        <http:listener config-ref="listener_config" path="/customers" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/customers">
+            <http:response-validator>
+                <http:success-status-code-validator values="${backend.successCodes}"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="productsFlow">
+        <http:listener config-ref="listener_config" path="/products" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/products">
+            <http:response-validator>
+                <http:failure-status-code-validator values="500..599"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="invoicesFlow">
+        <http:listener config-ref="listener_config" path="/invoices" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/invoices">
+            <http:response-validator>
+                <http:success-status-code-validator values="299..200"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="paymentsFlow">
+        <http:listener config-ref="listener_config" path="/payments" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/payments">
+            <http:response-validator>
+                <http:success-status-code-validator/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+</mule>
