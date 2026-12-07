@@ -70,6 +70,13 @@ public class ApiKitInterceptorTest {
     }
 
     @Test
+    public void testNoMediaTypeCheckWithoutSpec() {
+        String source = convert("<apikit:router config-ref=\"api-config\"/>", "", "", IMPLEMENTATION_FLOW);
+        Assert.assertFalse(source.contains("MuleMediaTypeInterceptor"));
+        Assert.assertFalse(source.contains("isSupportedMediaType"));
+    }
+
+    @Test
     public void testRequestOnlyInterceptor() {
         String blocks = """
                 <logger level="INFO" message="before-router"/>

@@ -99,6 +99,8 @@ public class Constants {
     public static final String FUNC_GET_OPTIONAL_HEADER = "getOptionalHeader";
     public static final String FUNC_GET_CORRELATION_ID = "getCorrelationId";
     public static final String FUNC_GET_SHARED_CORRELATION_ID = "getSharedCorrelationId";
+    public static final String FUNC_IS_SUPPORTED_MEDIA_TYPE = "isSupportedMediaType";
+    public static final String FUNC_MATCHES_SPEC_PATH = "matchesSpecPath";
     public static final String REQUEST_CONTEXT_REF = "requestContext";
     public static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
     public static final String SEND_CORRELATION_ID_NEVER = "NEVER";
