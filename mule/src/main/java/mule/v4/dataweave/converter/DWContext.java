@@ -20,11 +20,14 @@ package mule.v4.dataweave.converter;
 import common.BallerinaModel;
 import common.BallerinaModel.Statement.BallerinaStatement;
 import mule.v4.Context;
+import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class DWContext {
     public String mimeType;
@@ -40,6 +43,8 @@ public class DWContext {
     public boolean inDefaultAccess = false;
     public boolean inKeyAccess = false;
     public boolean isSingleExpression = false;
+    public final Set<ParserRuleContext> valueRequiredSelectors = new HashSet<>();
+    public final Set<ParserRuleContext> defaultGuardedCoercions = new HashSet<>();
 
     public DWContext(Context toolContext, List<BallerinaModel.Statement> statementList) {
         this.parentStatements = statementList;
