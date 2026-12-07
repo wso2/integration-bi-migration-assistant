@@ -18,6 +18,7 @@
 
 package tibco.model;
 
+import org.jetbrains.annotations.NotNull;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
@@ -38,7 +39,8 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
     public record ExplicitTransitionGroup(List<ExplicitTransitionGroup.InlineActivity> activities,
                                           List<ExplicitTransitionGroup.Transition> transitions,
                                           ExplicitTransitionGroup.InlineActivity start,
-                                          Optional<Scope.Flow.Activity.Expression.XSLT> returnBindings) {
+                                          Optional<Scope.Flow.Activity.Expression.XSLT> returnBindings,
+                                          Optional<String> startName) {
 
         public ExplicitTransitionGroup() {
             this(null);
@@ -53,10 +55,11 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
         }
 
         ExplicitTransitionGroup(ExplicitTransitionGroup.InlineActivity startActivity) {
-            this(List.of(), List.of(), startActivity, Optional.empty());
+            this(List.of(), List.of(), startActivity, Optional.empty(), Optional.empty());
         }
 
         public ExplicitTransitionGroup {
+            assert startName != null : "startName must not be null";
             activities = Collections.unmodifiableList(activities);
             transitions = Collections.unmodifiableList(transitions);
         }
@@ -64,23 +67,28 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
         public ExplicitTransitionGroup append(ExplicitTransitionGroup.InlineActivity activity) {
             List<ExplicitTransitionGroup.InlineActivity> newActivities = new ArrayList<>(activities);
             newActivities.add(activity);
-            return new ExplicitTransitionGroup(newActivities, transitions, start, returnBindings);
+            return new ExplicitTransitionGroup(newActivities, transitions, start, returnBindings, startName);
         }
 
         public ExplicitTransitionGroup append(ExplicitTransitionGroup.Transition transition) {
             List<ExplicitTransitionGroup.Transition> newTransitions = new ArrayList<>(transitions);
             newTransitions.add(transition);
-            return new ExplicitTransitionGroup(activities, newTransitions, start, returnBindings);
+            return new ExplicitTransitionGroup(activities, newTransitions, start, returnBindings, startName);
         }
 
         public ExplicitTransitionGroup setStartActivity(ExplicitTransitionGroup.InlineActivity startActivity) {
             List<ExplicitTransitionGroup.InlineActivity> remainingActivities = activities.stream()
                     .filter(each -> !each.equals(startActivity)).toList();
-            return new ExplicitTransitionGroup(remainingActivities, transitions, startActivity, returnBindings);
+            return new ExplicitTransitionGroup(remainingActivities, transitions, startActivity, returnBindings,
+                    startName);
         }
 
         public ExplicitTransitionGroup setReturnBindings(Scope.Flow.Activity.Expression.XSLT expression) {
-            return new ExplicitTransitionGroup(activities, transitions, start, Optional.of(expression));
+            return new ExplicitTransitionGroup(activities, transitions, start, Optional.of(expression), startName);
+        }
+
+        public ExplicitTransitionGroup setStartName(String name) {
+            return new ExplicitTransitionGroup(activities, transitions, start, returnBindings, Optional.of(name));
         }
 
         public sealed interface InlineActivityWithBody extends ExplicitTransitionGroup.InlineActivity {
@@ -120,10 +128,98 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                 }
 
             }
+
+            // A "Repeat On Error Until True" group. errorCondition is a stylesheet that writes the boolean value of
+            // the TIBCO error condition into a CONDITION_RESULT element, so its $variables bind like a mapping's.
+            record ErrorLoopGroup(Element element, String name, InputBinding inputBinding, Optional<String> indexSlot,
+                                  Scope.Flow.Activity.Expression.XSLT errorCondition,
+                                  boolean suspendAfterErrorRetry, ExplicitTransitionGroup body, String fileName)
+                    implements ExplicitTransitionGroup.NestedGroup {
+
+                public static final String CONDITION_RESULT = "errorConditionResult";
+
+                public ErrorLoopGroup {
+                    assert errorCondition != null : "errorLoop group must have an error condition";
+                    assert body != null : "errorLoop group must have a body";
+                }
+
+                @Override
+                public InlineActivityType type() {
+                    return InlineActivityType.LOOP_GROUP;
+                }
+
+                @Override
+                public boolean hasInputBinding() {
+                    return inputBinding != null;
+                }
+            }
+
+            record CriticalSectionGroup(Element element, String name, InputBinding inputBinding,
+                                        ExplicitTransitionGroup body, Optional<String> lockPath,
+                                        String fileName)
+                    implements ExplicitTransitionGroup.NestedGroup, Scope.Flow.ActivityWithResources {
+
+                public CriticalSectionGroup {
+                    assert body != null : "critical section group must have a body";
+                    assert lockPath != null : "use Optional.empty() for single group critical sections";
+                }
+
+                @Override
+                public @NotNull Collection<Resource.ResourceIdentifier> resources() {
+                    return lockPath.map(path -> List.of(
+                                    new Resource.ResourceIdentifier(Resource.ResourceKind.SHARED_LOCK, path)))
+                            .orElse(List.of());
+                }
+
+                @Override
+                public @NotNull InlineActivityType type() {
+                    return InlineActivityType.CRITICAL_SECTION_GROUP;
+                }
+
+                @Override
+                public boolean hasInputBinding() {
+                    return inputBinding != null;
+                }
+            }
         }
 
-        public record Transition(String from, String to) {
+        public record Transition(String from, String to, Condition condition) {
 
+            public Transition {
+                assert from != null && to != null : "transition must have both ends";
+                assert condition != null : "transition must have a condition";
+            }
+
+            public sealed interface Condition {
+
+                record Always() implements Condition {
+
+                }
+
+                // The predicate is a stylesheet that writes the boolean value of the TIBCO XPath condition into a
+                // CONDITION_RESULT element, so its $variables bind like a mapping's.
+                record XPath(Scope.Flow.Activity.Expression.XSLT predicate) implements Condition {
+
+                    public static final String CONDITION_RESULT = "transitionConditionResult";
+
+                    public XPath {
+                        assert predicate != null : "xpath transition must have a predicate";
+                    }
+                }
+
+                record Otherwise() implements Condition {
+
+                }
+
+                record Error() implements Condition {
+
+                }
+
+                // Taken like Always so the activities it connects keep their order; the runner flags it.
+                record Unsupported() implements Condition {
+
+                }
+            }
         }
 
         public sealed interface InlineActivity extends Scope.Flow.Activity {
@@ -152,6 +248,7 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                 SOAP_SEND_RECEIVE,
                 SOAP_SEND_REPLY,
                 LOOP_GROUP,
+                CRITICAL_SECTION_GROUP,
                 REST,
                 CATCH,
                 JSON_PARSER_ACTIVITY,
@@ -170,7 +267,8 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                 SET_SHARED_VARIABLE,
                 FILE_EVENT_SOURCE,
                 ON_STARTUP,
-                LIST_FILES;
+                LIST_FILES,
+                RETHROW;
 
                 public static ExplicitTransitionGroup.InlineActivity.InlineActivityType parse(String type) {
                     record LookUpData(String suffix,
@@ -187,6 +285,7 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                                     new LookUpData("XMLParseActivity", XML_PARSE_ACTIVITY),
                                     new LookUpData("XMLTransformActivity", XML_TRANSFORM_ACTIVITY),
                                     new LookUpData("LoopGroup", LOOP_GROUP),
+                                    new LookUpData("CriticalSectionGroup", CRITICAL_SECTION_GROUP),
                                     new LookUpData("WriteToLogActivity", WRITE_LOG),
                                     new LookUpData("CatchActivity", CATCH),
                                     new LookUpData("FileReadActivity", FILE_READ),
@@ -210,7 +309,8 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                                     new LookUpData("JDBCUpdateActivity", JDBC_UPDATE),
                                     new LookUpData("FileEventSource", FILE_EVENT_SOURCE),
                                     new LookUpData("OnStartupEventSource", ON_STARTUP),
-                                    new LookUpData("ListFilesActivity", LIST_FILES))
+                                    new LookUpData("ListFilesActivity", LIST_FILES),
+                                    new LookUpData("RethrowActivity", RETHROW))
                             .filter(each -> type.endsWith(each.suffix)).findFirst()
                             .map(LookUpData::activityType).orElse(UNHANDLED);
                 }
@@ -226,6 +326,7 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                         case XML_PARSE_ACTIVITY -> "com.tibco.plugin.xml.XMLParseActivity";
                         case XML_TRANSFORM_ACTIVITY -> "com.tibco.plugin.xml.XMLTransformActivity";
                         case LOOP_GROUP -> "com.tibco.pe.core.LoopGroup";
+                        case CRITICAL_SECTION_GROUP -> "com.tibco.pe.core.CriticalSectionGroup";
                         case WRITE_LOG -> "com.tibco.pe.core.WriteToLogActivity";
                         case CATCH -> "com.tibco.pe.core.CatchActivity";
                         case FILE_READ -> "com.tibco.plugin.file.FileReadActivity";
@@ -250,6 +351,7 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                         case FILE_EVENT_SOURCE -> "com.tibco.plugin.file.FileEventSource";
                         case ON_STARTUP -> "com.tibco.pe.core.OnStartupEventSource";
                         case LIST_FILES -> "com.tibco.plugin.file.ListFilesActivity";
+                        case RETHROW -> "com.tibco.pe.core.RethrowActivity";
                         case UNHANDLED -> "UNHANDLED";
                     };
                 }
@@ -455,21 +557,8 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
             }
 
             record XMLParseActivity(Element element, String name,
-                                    InputBinding inputBinding, InputStyle inputStyle, String fileName)
+                                    InputBinding inputBinding, XmlInputStyle inputStyle, String fileName)
                     implements ExplicitTransitionGroup.InlineActivity {
-
-                public enum InputStyle {
-                    TEXT,
-                    BINARY;
-
-                    public static InputStyle from(String s) {
-                        return switch (s.toLowerCase()) {
-                            case "text" -> TEXT;
-                            case "binary" -> BINARY;
-                            default -> throw new IllegalArgumentException("Unknown XMLParseActivity input style: " + s);
-                        };
-                    }
-                }
 
                 public XMLParseActivity {
                     assert inputBinding != null;
@@ -543,18 +632,43 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                 }
             }
 
-            record SOAPSendReceive(Element element, String name, InputBinding inputBinding,
-                                   Optional<String> soapAction, String endpointURL, String fileName) implements
-                    ExplicitTransitionGroup.InlineActivity {
+            sealed interface SOAPSendReceive extends ExplicitTransitionGroup.InlineActivity {
+
+                Optional<String> soapAction();
 
                 @Override
-                public InlineActivityType type() {
+                default InlineActivityType type() {
                     return InlineActivityType.SOAP_SEND_RECEIVE;
                 }
 
-                @Override
-                public boolean hasInputBinding() {
-                    return inputBinding != null;
+                record HTTPEndpoint(Element element, String name, InputBinding inputBinding,
+                                    Optional<String> soapAction, String endpointURL, String fileName)
+                        implements SOAPSendReceive {
+
+                    @Override
+                    public boolean hasInputBinding() {
+                        return inputBinding != null;
+                    }
+                }
+
+                record JMSProducer(Element element, String name, InputBinding inputBinding,
+                                   Optional<String> soapAction, JMSChannel jmsChannel, Optional<Integer> timeout,
+                                   Optional<String> timeoutType, String fileName)
+                        implements SOAPSendReceive {
+
+                    @Override
+                    public boolean hasInputBinding() {
+                        return inputBinding != null;
+                    }
+                }
+
+                record JMSChannel(Optional<String> namingURL, Optional<String> namingInitialContextFactory,
+                                  Optional<String> namingPrincipal, Optional<String> namingCredential,
+                                  Optional<String> connectionFactory, Optional<String> destination,
+                                  Optional<String> messageType, Optional<String> deliveryMode,
+                                  Optional<Integer> priority, Optional<Integer> timeToLive,
+                                  Optional<String> userName, Optional<String> password) {
+
                 }
             }
 
@@ -942,14 +1056,24 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                     implements ExplicitTransitionGroup.InlineActivity {
                 public enum Mode {
                     FILES_AND_DIRECTORIES,
-                    ONLY_FILES;
+                    ONLY_FILES,
+                    ONLY_DIRECTORIES;
 
                     public static Mode from(String s) {
                         return switch (s) {
                             case "files-and-directories" -> FILES_AND_DIRECTORIES;
                             case "only-files" -> ONLY_FILES;
+                            case "only-directories" -> ONLY_DIRECTORIES;
                             default -> throw new IllegalArgumentException("Unknown ListFilesActivity mode: " + s);
                         };
+                    }
+
+                    public boolean includesFiles() {
+                        return this != ONLY_DIRECTORIES;
+                    }
+
+                    public boolean includesDirectories() {
+                        return this != ONLY_FILES;
                     }
                 }
 
@@ -979,6 +1103,20 @@ public record Process5(String name, String path, Collection<NameSpace> nameSpace
                 @Override
                 public boolean hasInputBinding() {
                     return true;
+                }
+            }
+
+            record Rethrow(Element element, String name, InputBinding inputBinding, String fileName)
+                    implements ExplicitTransitionGroup.InlineActivity {
+
+                @Override
+                public InlineActivityType type() {
+                    return InlineActivityType.RETHROW;
+                }
+
+                @Override
+                public boolean hasInputBinding() {
+                    return inputBinding != null;
                 }
             }
 

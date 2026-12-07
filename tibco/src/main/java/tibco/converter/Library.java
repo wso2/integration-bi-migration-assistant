@@ -30,8 +30,15 @@ enum Library {
     REGEX("ballerina", "regex"),
     LOG("ballerina", "log"),
     FILE("ballerina", "file"),
+    FTP("ballerina", "ftp"),
+    SAP_JCO("ballerinax", "sap.jco"),
+    JAVA("ballerina", "jballerina.java"),
+    JAVA_ARRAYS("ballerina", "jballerina.java.arrays"),
     SOAP("ballerina", "soap.soap11"),
-    SQL("ballerina", "sql");
+    SQL("ballerina", "sql"),
+    TASK("ballerina", "task"),
+    UUID("ballerina", "uuid"),
+    TIME("ballerina", "time");
 
     public final String moduleName;
     public final String orgName;

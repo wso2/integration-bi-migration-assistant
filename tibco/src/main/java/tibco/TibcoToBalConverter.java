@@ -24,6 +24,7 @@ import common.ProjectSummary;
 import org.jetbrains.annotations.NotNull;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 import tibco.analyzer.CombinedSummaryReport;
 import tibco.analyzer.DefaultAnalysisPass;
@@ -53,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -62,6 +64,9 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 public class TibcoToBalConverter {
+
+    private static final String DEFAULT_PROFILE = "default.substvar";
+    private static final String PASSWORD_PROPERTY_TYPE = "Password";
 
     private TibcoToBalConverter() {
     }
@@ -88,11 +93,17 @@ public class TibcoToBalConverter {
         java.util.Set<Resource.JDBCSharedResource> jdbcSharedResource = SHARED_JDBC_RESOURCE_PARSING_UNIT.parse(pcx);
         var jmsSharedResourceParser = new JMSSharedResourceParsingUnit();
         java.util.Set<Resource.JMSSharedResource> jmsSharedResource = jmsSharedResourceParser.parse(pcx);
+        java.util.Set<Resource.SFTPResource> sftpResources = SFTP_RESOURCE_PARSING_UNIT.parse(pcx);
+        java.util.Set<Resource.SAPConnectionResource> sapConnectionResources =
+                SAP_CONNECTION_RESOURCE_PARSING_UNIT.parse(pcx);
+        java.util.Set<Resource.DataFormatResource> dataFormatResources = DATA_FORMAT_RESOURCE_PARSING_UNIT.parse(pcx);
         java.util.Set<Resource.SharedVariable> sharedVariables = SHARED_VARIABLE_PARSING_UNIT.parse(pcx);
+        java.util.Set<Resource.SharedLock> sharedLocks = SHARED_LOCK_PARSING_UNIT.parse(pcx);
 
         return new tibco.converter.ProjectConverter.ProjectResources(jdbcResources,
                 httpConnectionResources, httpClientResources, httpSharedResources, jdbcSharedResource,
-                jmsSharedResource, sharedVariables);
+                jmsSharedResource, sftpResources, sapConnectionResources, dataFormatResources,
+                sharedVariables, sharedLocks);
     }
 
 
@@ -132,6 +143,26 @@ public class TibcoToBalConverter {
             new ParsingUnit.SimpleParsingUnit<>(
                     TibcoToBalConverter::getHTTPClientResourceFiles,
                     XmlToTibcoModelParser::parseHTTPClientResource,
+                    TibcoToBalConverter::getResourceContext);
+    private static final ParsingUnit<Resource.SFTPResource> SFTP_RESOURCE_PARSING_UNIT =
+            new ParsingUnit.SimpleParsingUnit<>(
+                    (String projectPath) -> getFilesWithExtension(projectPath, "sftpResource"),
+                    XmlToTibcoModelParser::parseSFTPResource,
+                    TibcoToBalConverter::getResourceContext);
+    private static final ParsingUnit<Resource.SAPConnectionResource> SAP_CONNECTION_RESOURCE_PARSING_UNIT =
+            new ParsingUnit.SimpleParsingUnit<>(
+                    (String projectPath) -> getFilesWithExtension(projectPath, "sapconnectionResource"),
+                    XmlToTibcoModelParser::parseSAPConnectionResource,
+                    TibcoToBalConverter::getResourceContext);
+    private static final ParsingUnit<Resource.SharedLock> SHARED_LOCK_PARSING_UNIT =
+            new ParsingUnit.SimpleParsingUnit<>(
+                    (String projectPath) -> getFilesWithExtension(projectPath, "sharedLock"),
+                    XmlToTibcoModelParser::parseSharedLock,
+                    TibcoToBalConverter::getResourceContext);
+    private static final ParsingUnit<Resource.DataFormatResource> DATA_FORMAT_RESOURCE_PARSING_UNIT =
+            new ParsingUnit.SimpleParsingUnit<>(
+                    (String projectPath) -> getFilesWithExtension(projectPath, "dataFormatResource"),
+                    XmlToTibcoModelParser::parseDataFormatResource,
                     TibcoToBalConverter::getResourceContext);
     private static final ParsingUnit<Resource.SharedVariable> SHARED_VARIABLE_PARSING_UNIT = new ParsingUnit<>() {
         @Override
@@ -232,7 +263,7 @@ public class TibcoToBalConverter {
             @Override
             public Set<E> parse(ProjectContext pcx)
                     throws IOException, ParserConfigurationException, SAXException {
-                Set<E> elements = new HashSet<>();
+                Set<E> elements = new LinkedHashSet<>();
                 for (String s : fileFinder.findFiles(pcx.projectPath())) {
                     Element element = parseXmlFile(s);
                     Optional<E> parsedElement = parsingFn.apply(contextSupplier.apply(pcx, s), element);
@@ -290,6 +321,103 @@ public class TibcoToBalConverter {
                     .filter(string -> string.endsWith(extensionWithDot))
                     .toList();
         }
+    }
+
+    // Each BW6 profile is a META-INF/<profile>.substvar file. The default profile decides; a property it leaves unset
+    // is taken from the other profiles only when they all agree, so no single deployment environment is guessed.
+    public static @NotNull ModulePropertyDefaults parseModulePropertyDefaults(LoggingContext cx, String projectPath) {
+        Path metaInf = Paths.get(projectPath, "META-INF");
+        if (!Files.isDirectory(metaInf)) {
+            return ModulePropertyDefaults.NONE;
+        }
+        List<Path> profiles;
+        try (Stream<Path> files = Files.list(metaInf)) {
+            profiles = files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".substvar"))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            cx.log(LoggingUtils.Level.WARN, "Unable to list module property profiles in " + metaInf + ": "
+                    + e.getMessage());
+            return ModulePropertyDefaults.NONE;
+        }
+        Map<String, String> defaults = new HashMap<>();
+        Map<String, String> agreedAcrossProfiles = new HashMap<>();
+        Map<String, Map<String, String>> otherProfileValuesByProperty = new TreeMap<>();
+        for (Path profile : profiles) {
+            String profileName = profile.getFileName().toString();
+            Map<String, String> values = parseModuleProperties(cx, profile);
+            if (profileName.equals(DEFAULT_PROFILE)) {
+                defaults.putAll(values);
+            } else {
+                values.forEach((name, value) -> otherProfileValuesByProperty
+                        .computeIfAbsent(name, key -> new TreeMap<>())
+                        .put(profileName, value));
+            }
+        }
+        otherProfileValuesByProperty.forEach((name, valuesByProfile) -> {
+            if (defaults.containsKey(name)) {
+                return;
+            }
+            String profileNames = String.join(", ", valuesByProfile.keySet());
+            if (new HashSet<>(valuesByProfile.values()).size() == 1) {
+                agreedAcrossProfiles.put(name, valuesByProfile.values().iterator().next());
+                cx.log(LoggingUtils.Level.WARN, "Module property " + name + " is not set in " + DEFAULT_PROFILE
+                        + "; using its value from " + profileNames + " to resolve the JDBC driver");
+            } else {
+                cx.log(LoggingUtils.Level.WARN, "Module property " + name + " is not set in " + DEFAULT_PROFILE
+                        + " and its value differs across " + profileNames + "; leaving it unresolved");
+            }
+        });
+        return new ModulePropertyDefaults(defaults, agreedAcrossProfiles);
+    }
+
+    // Only defaultProfile values become configurable defaults: a value merely shared by the deployment profiles
+    // would silently point the migrated project at one of those environments.
+    public record ModulePropertyDefaults(Map<String, String> defaultProfile,
+                                         Map<String, String> agreedAcrossProfiles) {
+
+        public static final ModulePropertyDefaults NONE = new ModulePropertyDefaults(Map.of(), Map.of());
+
+        public ModulePropertyDefaults {
+            defaultProfile = Map.copyOf(defaultProfile);
+            agreedAcrossProfiles = Map.copyOf(agreedAcrossProfiles);
+        }
+
+        public @NotNull Optional<String> resolved(String propName) {
+            return Optional.ofNullable(defaultProfile.get(propName))
+                    .or(() -> Optional.ofNullable(agreedAcrossProfiles.get(propName)));
+        }
+    }
+
+    private static @NotNull Map<String, String> parseModuleProperties(LoggingContext cx, Path profile) {
+        try {
+            Map<String, String> values = new HashMap<>();
+            NodeList globalVariables = parseXmlFile(profile.toString())
+                    .getElementsByTagNameNS("*", "globalVariable");
+            for (int i = 0; i < globalVariables.getLength(); i++) {
+                Element globalVariable = (Element) globalVariables.item(i);
+                // A Password property's value is obfuscated by TIBCO, so it is never a usable default.
+                if (childText(globalVariable, "type").filter(PASSWORD_PROPERTY_TYPE::equals).isPresent()) {
+                    continue;
+                }
+                Optional<String> name = childText(globalVariable, "name");
+                Optional<String> value = childText(globalVariable, "value").filter(text -> !text.isBlank());
+                if (name.isPresent() && value.isPresent()) {
+                    values.put(name.get(), value.get());
+                }
+            }
+            return values;
+        } catch (IOException | SAXException | ParserConfigurationException e) {
+            cx.log(LoggingUtils.Level.WARN, "Unable to read module properties from " + profile + ": "
+                    + e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private static @NotNull Optional<String> childText(Element parent, String tagName) {
+        NodeList children = parent.getElementsByTagNameNS("*", tagName);
+        return children.getLength() == 0 ? Optional.empty() : Optional.of(children.item(0).getTextContent().trim());
     }
 
     public static Element parseXmlFile(String xmlFilePath)
@@ -387,8 +515,10 @@ public class TibcoToBalConverter {
         List<String> packageNames = new ArrayList<>();
 
         for (TibcoConverter.MultiRootSerializedProjectInfo serializedInfo : serializedProjects) {
-            String projectPrefix = serializedInfo.info().childName();
-            packageNames.add(projectPrefix + "_converted");
+            // Use the escaped package name as the directory so it never contains '.', which consumers such as the
+            // language server treat as a file rather than a project directory.
+            String projectPrefix = serializedInfo.info().context().name();
+            packageNames.add(projectPrefix);
 
             // Add all project files with project prefix
             for (Map.Entry<String, String> entry : serializedInfo.serialized().files().entrySet()) {
@@ -458,7 +588,7 @@ public class TibcoToBalConverter {
         Map<String, Object> coverageOverview = new HashMap<>();
         coverageOverview.put("projects", totalProjects);
         coverageOverview.put("unitName", "activity");
-        coverageOverview.put("coveragePercentage", Math.round(coveragePercentage));
+        coverageOverview.put("coveragePercentage", (long) Math.floor(coveragePercentage));
         coverageOverview.put("coverageLevel", coverageLevel);
         coverageOverview.put("totalElements", totalActivities);
         coverageOverview.put("migratableElements", totalMigratableActivities);
@@ -508,34 +638,67 @@ public class TibcoToBalConverter {
 
     public enum JavaDependencies {
         JDBC_H2("""
-                [[platform.java17.dependency]]
+                [[platform.java21.dependency]]
                 artifactId = "h2"
                 version = "2.0.206"
                 groupId = "com.h2database"
                 """),
         JDBC_POSTGRESQL("""
-                [[platform.java17.dependency]]
+                [[platform.java21.dependency]]
                 artifactId = "postgresql"
                 version = "42.7.2"
                 groupId = "org.postgresql"
                 """),
         JDBC_MYSQL("""
-                [[platform.java17.dependency]]
+                [[platform.java21.dependency]]
                 artifactId = "mysql-connector-java"
                 version = "8.0.33"
                 groupId = "mysql"
                 """),
         JDBC_ORACLE("""
-                [[platform.java17.dependency]]
+                [[platform.java21.dependency]]
                 artifactId = "ojdbc8"
                 version = "21.9.0.0"
                 groupId = "com.oracle.database.jdbc"
                 """),
         JDBC_MARIADB("""
-                [[platform.java17.dependency]]
+                [[platform.java21.dependency]]
                 artifactId = "mariadb-java-client"
                 version = "3.1.4"
                 groupId = "org.mariadb.jdbc"
+                """),
+        JDBC_MSSQL("""
+                [[platform.java21.dependency]]
+                artifactId = "mssql-jdbc"
+                version = "12.8.1.jre11"
+                groupId = "com.microsoft.sqlserver"
+                """),
+        JDBC_DB2("""
+                [[platform.java21.dependency]]
+                artifactId = "jcc"
+                version = "11.5.9.0"
+                groupId = "com.ibm.db2"
+                """),
+        // SAP distributes JCo only through the SAP Support Portal, so ballerinax/sap.jco declares it with provided
+        // scope and the project cannot build until these paths point at the downloaded jars.
+        SAP_JCO("""
+                # TODO: Download SAP JCo 3.1 from the SAP Support Portal and set the path to sapjco3.jar. The native
+                # library (sapjco3.dll / libsapjco3.so / libsapjco3.jnilib) must also be on the library path at runtime.
+                [[platform.java21.dependency]]
+                path = "<path-to-sapjco3.jar>"
+                groupId = "com.sap"
+                artifactId = "com.sap.conn.jco"
+                version = "3.1.*"
+                scope = "provided"
+                """),
+        SAP_IDOC("""
+                # TODO: Set the path to sapidoc3.jar from the SAP Java IDoc Class Library.
+                [[platform.java21.dependency]]
+                path = "<path-to-sapidoc3.jar>"
+                groupId = "com.sap"
+                artifactId = "com.sap.conn.idoc"
+                version = "3.1.*"
+                scope = "provided"
                 """);
 
         public final String dependencyParam;

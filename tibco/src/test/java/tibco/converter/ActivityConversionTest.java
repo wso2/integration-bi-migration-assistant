@@ -20,6 +20,7 @@ package tibco.converter;
 
 import common.BallerinaModel;
 import common.LoggingUtils;
+import org.jetbrains.annotations.NotNull;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -33,6 +34,7 @@ import tibco.model.Method;
 import tibco.model.PartnerLink;
 import tibco.model.Process;
 import tibco.model.Process5;
+import tibco.model.Resource;
 import tibco.model.Scope;
 import tibco.model.XSD;
 import tibco.parser.XmlToTibcoModelParser;
@@ -73,6 +75,35 @@ public class ActivityConversionTest {
         Assert.assertEquals(actual, expected);
     }
 
+    @Test(groups = { "tibco", "converter" })
+    public void testCallProcessWithoutDefaultClient() throws IOException, ParserConfigurationException, SAXException {
+        Path activityPath = Path.of("src", "test", "resources", "tibco.activities", "call-proc.xml");
+        Path expectedFunction = Path.of("src", "test", "resources", "tibco.activities.converted",
+                "call-proc-no-client.bal");
+        Element activityElement = stringToElement(fileContent(activityPath));
+        Scope.Flow.Activity activity = XmlToTibcoModelParser.parseActivity(getProcessContextForElement(activityElement),
+                activityElement).get();
+        ProcessContext cx = getProcessContextWithoutDefaultClient(activity);
+        BallerinaModel.Function result = ActivityConverter.convertActivity(cx, activity).get();
+        String actual = toString(result);
+        if ("true".equalsIgnoreCase(System.getenv("BLESS"))) {
+            bless(expectedFunction, actual);
+        }
+        String expected = fileContent(expectedFunction);
+        Assert.assertEquals(actual, expected);
+    }
+
+    @Test(groups = { "tibco", "converter" })
+    public void testEmptyActivityProducesNoFunction() throws ParserConfigurationException, IOException,
+            SAXException {
+        Element activityElement = stringToElement(
+                "<bpws:empty name=\"MyEmpty\" " +
+                        "xmlns:bpws=\"http://docs.oasis-open.org/wsbpel/2.0/process/executable\"/>");
+        Scope.Flow.Activity activity = XmlToTibcoModelParser.parseActivity(getProcessContextForElement(activityElement),
+                activityElement).get();
+        Assert.assertTrue(ActivityConverter.convertActivity(getProcessContext(activity), activity).isEmpty());
+    }
+
     private static void bless(Path expectedFunction, String value) {
         try {
             Files.writeString(expectedFunction, value);
@@ -101,6 +132,16 @@ public class ActivityConversionTest {
                 "testOrg", false, true, stateCallback, logCallback);
         ProjectConversionContext cx = new ProjectConversionContext(conversionContext, "test");
         return new TestProcessContext(new TestProjectContext(cx, Map.of()), activity);
+    }
+
+    private static @NotNull ProcessContext getProcessContextWithoutDefaultClient(Scope.Flow.Activity activity) {
+        Logger logger = createVerboseLogger("test");
+        var stateCallback = LoggingUtils.wrapLoggerForStateCallback(logger);
+        var logCallback = LoggingUtils.wrapLoggerForStateCallback(logger);
+        ConversionContext conversionContext = new ConversionContext(
+                "testOrg", false, true, stateCallback, logCallback);
+        ProjectConversionContext cx = new ProjectConversionContext(conversionContext, "test");
+        return new TestProcessContext(new TestProjectContextWithoutDefaultClient(cx, Map.of()), activity);
     }
 
     private static String toString(BallerinaModel.Function function) {
@@ -159,6 +200,19 @@ public class ActivityConversionTest {
         }
     }
 
+    static class TestProjectContextWithoutDefaultClient extends TestProjectContext {
+
+        TestProjectContextWithoutDefaultClient(ProjectConversionContext conversionContext,
+                                                Map<Process, AnalysisResult> analysisResult) {
+            super(conversionContext, analysisResult);
+        }
+
+        @Override
+        @NotNull Optional<ProcessContext.DefaultClientDetails> getDefaultClientDetails(String processName) {
+            return Optional.empty();
+        }
+    }
+
     static class TestProcessContext extends ProcessContext {
         final AnalysisResult analysisResult;
 
@@ -172,6 +226,13 @@ public class ActivityConversionTest {
             return Optional.of(new BallerinaModel.Expression.VariableReference(sharedResourcePropertyName));
         }
 
+        @Override
+        Optional<Resource.DataFormatResource> dataFormat(String dataFormatPropertyName) {
+            return Optional.of(new Resource.DataFormatResource("Orders.OrderFormat",
+                    "/Resources/Orders/OrderFormat.dataFormatResource", ";", "\n",
+                    "http://example.com/xsd/orders", "order", List.of("orderId", "customer", "amount")));
+        }
+
         private static AnalysisResult initAnalysisResult(Scope.Flow.Activity activity) {
             String prefix = switch (activity) {
                 case Scope.Flow.Activity.ActivityExtension ignored -> "activityExtension";
@@ -182,10 +243,12 @@ public class ActivityConversionTest {
                 case Scope.Flow.Activity.ReceiveEvent ignored -> "receiveEvent";
                 case Scope.Flow.Activity.Reply ignored -> "reply";
                 case Scope.Flow.Activity.CatchAll ignored -> "catchAll";
+                case Scope.Flow.Activity.Catch ignored -> "catch";
                 case Scope.Flow.Activity.Throw ignored -> "throw";
                 case Scope.Flow.Activity.NestedScope ignored -> "nestedScope";
                 case Scope.Flow.Activity.Assign ignored -> "assign";
                 case Scope.Flow.Activity.Foreach ignored -> "forEach";
+                case Scope.Flow.Activity.RepeatUntil ignored -> "repeatUntil";
                 case Scope.Flow.Activity.UnhandledActivity ignored -> "unhandled";
                 case Process5.ExplicitTransitionGroup.InlineActivity.UnhandledInlineActivity
                              unhandledInlineActivity -> unhandledInlineActivity.name();
@@ -209,7 +272,8 @@ public class ActivityConversionTest {
                 }
 
                 @Override
-                public Optional<Scope.Flow.Activity> findActivity(String name) {
+                public Optional<Scope.Flow.Activity> findActivityInScopeOf(Scope.Flow.Activity referrer,
+                                                                           String name) {
                     return Optional.empty();
                 }
 
@@ -236,17 +300,6 @@ public class ActivityConversionTest {
                 @Override
                 public Collection<Scope.Flow.Link> sources(Scope.Flow.Activity activity) {
                     return List.of();
-                }
-
-                @Override
-                public Stream<TransitionData> transitionConditions(Scope.Flow.Activity activity) {
-                    return Stream.empty();
-                }
-
-                @Override
-                public Stream<Scope.Flow.Activity.Source.Predicate> transitionCondition(
-                        Scope.Flow.Activity activity, Scope.Flow.Link link) {
-                    return Stream.empty();
                 }
 
                 @Override
@@ -326,7 +379,7 @@ public class ActivityConversionTest {
                 }
 
                 @Override
-                public Set<String> getTypeNames() {
+                public Set<String> moduleSymbolNames() {
                     return Set.of();
                 }
 

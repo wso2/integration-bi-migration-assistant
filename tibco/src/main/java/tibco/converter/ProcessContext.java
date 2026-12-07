@@ -26,13 +26,16 @@ import tibco.LoggingContext;
 import tibco.analyzer.AnalysisResult;
 import tibco.model.NameSpace;
 import tibco.model.Process;
+import tibco.model.Process5;
 import tibco.model.Resource;
 import tibco.model.Scope;
 import tibco.model.Variable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,7 +60,12 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
     public final Process process;
 
     public final ProjectContext projectContext;
-    private final Map<Scope.Flow.Activity.Source.Predicate, String> predicateToFunctionMap = new HashMap<>();
+    // Identity-keyed so every link condition maps to its own function, matching the one-to-one lookup done
+    // when the activity flow is generated.
+    private final Map<Scope.Flow.Activity.Source.Predicate, String> predicateToFunctionMap =
+            new IdentityHashMap<>();
+    private final Map<Process5.ExplicitTransitionGroup.Transition.Condition.XPath, String>
+            transitionPredicateToFunctionMap = new IdentityHashMap<>();
     private final Map<String, String> propertyVariableToResourceMap = new HashMap<>();
 
     private DefaultClientDetails processClient;
@@ -92,20 +100,39 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
                 propertyVariableToResourceMap.put(ref.name(), resourcePath);
             }
             case Variable.PropertyVariable.SimpleProperty simpleProperty ->
-                projectContext.addConfigurableVariable(simpleProperty.name(), simpleProperty.source());
+                projectContext.addPropertyConfigurable(simpleProperty.name(), simpleProperty.source());
         }
     }
 
     private String findResourcePathByName(String resourceName) {
-        // Find the resource path from the generated resources map by matching the resource name
-        for (String resourcePath : projectContext.getGeneratedResourceKeys()) {
+        // Find the resource path from the generated resources map by matching the resource name.
+        // TIBCO references a resource in a subfolder using the folder-qualified form
+        // "<parentFolder>.<resourceBaseName>" (e.g. "DAS.JDBCConnectionResource"), so a candidate
+        // is matched against both the bare resource name and that qualified form. The qualified
+        // form is preferred, since it disambiguates resources that share a bare file name.
+        List<String> qualifiedMatches = new ArrayList<>();
+        List<String> bareMatches = new ArrayList<>();
+        List<String> candidatePaths = new ArrayList<>(projectContext.getGeneratedResourceKeys());
+        candidatePaths.addAll(projectContext.getDataFormatResourceKeys());
+        for (String resourcePath : candidatePaths) {
             String name = tibco.converter.ConversionUtils.resourceNameFromPath(resourcePath);
-            if (name.equals(resourceName)) {
-                return resourcePath;
+            String qualifiedName = tibco.converter.ConversionUtils.qualifiedResourceNameFromPath(resourcePath, name);
+            if (qualifiedName.equals(resourceName)) {
+                qualifiedMatches.add(resourcePath);
+            } else if (name.equals(resourceName)) {
+                bareMatches.add(resourcePath);
             }
         }
-        // If not found, return the original name (fallback)
-        return resourceName;
+        List<String> matches = qualifiedMatches.isEmpty() ? bareMatches : qualifiedMatches;
+        if (matches.isEmpty()) {
+            return resourceName;
+        }
+        matches.sort(String::compareTo);
+        if (matches.size() > 1) {
+            log(LoggingUtils.Level.WARN, "Ambiguous resource reference \"" + resourceName
+                    + "\" matches multiple resources: " + matches + "; using \"" + matches.getFirst() + "\"");
+        }
+        return matches.getFirst();
     }
 
     String getToXmlFunction() {
@@ -144,12 +171,11 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
     }
 
     String declareConstant(String name, String valueRepr, String type) {
-        name = ConversionUtils.sanitizes(name);
         BallerinaModel.TypeDesc td = getTypeByName(type);
         assert td == STRING;
-        String expr = "\"" + valueRepr + "\"";
-        constants.put(name, BallerinaModel.ModuleVar.constant(name, td, exprFrom(expr)));
-        return name;
+        return constants.computeIfAbsent(ConversionUtils.sanitizes(name),
+                key -> BallerinaModel.ModuleVar.constant(projectContext.allocateModuleSymbol(key), td,
+                        exprFrom("\"" + valueRepr + "\""))).name();
     }
 
     void declareModuleVar(String name, BallerinaModel.ModuleVar var) {
@@ -171,7 +197,8 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
 
     @Override
     public boolean hasConstantWithName(String name) {
-        return constants.containsKey(name);
+        return constants.containsKey(name)
+                || constants.values().stream().anyMatch(constant -> constant.name().equals(name));
     }
 
     @Override
@@ -212,22 +239,25 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
         if (!prefix.chars().allMatch(Character::isLetterOrDigit)) {
             return;
         }
-        String decl = "xmlns \"%s\" as %s;".formatted(nameSpace.uri(), prefix);
+        NameSpace resolved = projectContext.registerNameSpace(nameSpace);
+        if (nameSpaces.contains(resolved)) {
+            return;
+        }
+        String decl = "xmlns \"%s\" as %s;".formatted(resolved.uri(), resolved.prefix().get());
         intrinsics.add(decl);
-        nameSpaces.add(nameSpace);
+        nameSpaces.add(resolved);
+    }
+
+    void addModuleDeclaration(String declaration) {
+        intrinsics.add(declaration);
     }
 
     ProjectContext.FunctionData getProcessStartFunction() {
-        return new ProjectContext.FunctionData(getProcessStartFunctionName(), getProcessInputType(),
-                getProcessOutputType());
+        return new ProjectContext.FunctionData(getProcessStartFunctionName());
     }
 
     String getProcessStartFunctionName() {
         return ConversionUtils.processFunctionName(process);
-    }
-
-    String getConvertToTypeFunction(BallerinaModel.TypeDesc targetType) {
-        return projectContext.getConvertToTypeFunction(targetType);
     }
 
     String getTryDataBindToTypeFunction(BallerinaModel.TypeDesc targetType) {
@@ -235,7 +265,7 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
     }
 
     ProjectContext.FunctionData getProcessStartFunction(String processName) {
-        return projectContext.getProcessStartFunction(processName);
+        return projectContext.getProcessStartFunction(processName, imports);
     }
 
     String getJsonToXMLFunction() {
@@ -253,6 +283,23 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
             return Optional.empty();
         }
         return projectContext.dbClient(resourceRef);
+    }
+
+    Optional<Resource.DataFormatResource> dataFormat(String dataFormatPropertyName) {
+        return Optional.ofNullable(propertyVariableToResourceMap.get(dataFormatPropertyName))
+                .flatMap(projectContext::getDataFormatResource);
+    }
+
+    boolean hasQualifiedDataFormatFields(Resource.DataFormatResource dataFormat) {
+        return projectContext.hasQualifiedDataFormatFields(dataFormat.path());
+    }
+
+    String getParseDelimitedDataFunction() {
+        return projectContext.getParseDelimitedDataFunction();
+    }
+
+    String getRenderDelimitedDataFunction() {
+        return projectContext.getRenderDelimitedDataFunction();
     }
 
     String getAddToContextFn() {
@@ -292,7 +339,18 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
     }
 
     String predicateFunction(Scope.Flow.Activity.Source.Predicate predicate) {
-        return predicateToFunctionMap.computeIfAbsent(predicate, p -> "predicate_" + predicateToFunctionMap.size());
+        return predicateToFunctionMap.computeIfAbsent(predicate,
+                p -> ConversionUtils.sanitizes(process.name()) + "_predicate_" + predicateToFunctionMap.size());
+    }
+
+    boolean isFirstPredicateFunctionUse(Scope.Flow.Activity.Source.Predicate predicate) {
+        return !predicateToFunctionMap.containsKey(predicate);
+    }
+
+    @NotNull String transitionPredicateFunction(Process5.ExplicitTransitionGroup.Transition.Condition.XPath condition) {
+        return transitionPredicateToFunctionMap.computeIfAbsent(condition,
+                c -> ConversionUtils.sanitizes(process.name()) + "_transitionPredicate_"
+                        + transitionPredicateToFunctionMap.size());
     }
 
     String getConfigVarName(String varName) {
@@ -393,7 +451,7 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
     }
 
     public Optional<String> getProcessFunction(String processName) {
-        return projectContext.getProcessFunction(processName);
+        return projectContext.getProcessFunction(processName, imports);
     }
 
     static final class DefaultClientDetails {
@@ -444,14 +502,57 @@ public class ProcessContext implements ContextWithFile, LoggingContext {
         return projectContext.getGetSharedVariableFn();
     }
 
+    @NotNull
+    String getXsltParamsFn() {
+        return projectContext.getXsltParamsFn();
+    }
+
+    public String getPsgLogFn() {
+        return projectContext.getPsgLogFn();
+    }
+
+    public @NotNull String getPsgExceptionLogFn() {
+        return projectContext.getPsgExceptionLogFn();
+    }
+
+    public String getPsgSetAndLogFn() {
+        return projectContext.getPsgSetAndLogFn();
+    }
+
     public Optional<NameSpace> getNameSpaceByUri(String uri) {
         return nameSpaces.stream()
                 .filter(ns -> ns.uri().equals(uri))
                 .findFirst();
     }
 
+    public @NotNull String getSftpDeleteFilesFunction() {
+        return projectContext.getSftpDeleteFilesFunction();
+    }
+
+    public @NotNull String getSftpGetFilesFunction() {
+        return projectContext.getSftpGetFilesFunction();
+    }
+
+    public @NotNull String getSftpPutFilesFunction() {
+        return projectContext.getSftpPutFilesFunction();
+    }
+
+    public @NotNull String getSapRfcParametersFunction() {
+        return projectContext.getSapRfcParametersFunction();
+    }
+
+    public @NotNull String getSapRfcToXmlFunction() {
+        return projectContext.getSapRfcToXmlFunction();
+    }
+
     public String getFilesInPathFunction() {
         return projectContext.getFilesInPathFunction();
+    }
+
+    String getJavaInvokeFunction(String className, String methodName, List<String> parameterNames,
+                                 List<JavaType> parameterTypes, Optional<JavaType> returnType) {
+        return projectContext.getJavaInvokeFunction(className, methodName, parameterNames, parameterTypes,
+                returnType);
     }
 
     public void registerUnhandledActivity(tibco.model.Scope.Flow.Activity activity, Exception e) {

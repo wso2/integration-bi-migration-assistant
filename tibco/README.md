@@ -7,17 +7,34 @@
 - `throw`
 - `assign`
 - `forEach`
+- `repeatUntil`
 - `extensionActivity`
   - `receiveEvent`
+    - `bw.generalactivities.timer` (converted to a scheduled `TimerListener`)
   - `activityExtension`
     - `bw.internal.end`
     - `bw.http.sendHTTPRequest`
+    - `bw.http.sendHTTPResponse`
+    - `bw.restjson.Rest`
     - `bw.restjson.JsonRender`
     - `bw.restjson.JsonParser`
-    - `bw.http.sendHTTPResponse`
     - `bw.file.write`
+    - `bw.file.rename`
+    - `bw.file.list`
+    - `bw.sftp.renameFile`
+    - `bw.sftp.removeFile`
+    - `bw.sftp.dir`
+    - `bw.sftp.get`
+    - `bw.sftp.put`
+    - `bw.java.javamethod` (static methods with string, primitive and string array parameters)
+    - `bw.parse.parsedata` (delimited Data Format resources only)
+    - `bw.parse.renderdata` (delimited Data Format resources only)
     - `bw.generalactivities.log`
+    - `bw.psglog.Log`
+    - `bw.psglog.ExceptionLog`
+    - `bw.psglog.SetAndLog`
     - `bw.xml.renderxml`
+    - `bw.xml.parsexml`
     - `bw.generalactivities.mapper`
     - `bw.internal.accumulateend`
   - `extActivity`
@@ -28,10 +45,12 @@
 - `com.tibco.plugin.xml.XMLRendererActivity`
 - `com.tibco.plugin.xml.XMLParseActivity`
 - `com.tibco.pe.core.LoopGroup`
+- `com.tibco.pe.core.CriticalSectionGroup`
 - `com.tibco.pe.core.WriteToLogActivity`
 - `com.tibco.pe.core.CatchActivity`
 - `com.tibco.plugin.file.FileReadActivity`
 - `com.tibco.plugin.file.FileWriteActivity`
+- `com.tibco.plugin.file.ListFilesActivity`
 - `com.tibco.plugin.jdbc.JDBCGeneralActivity`
 - `com.tibco.plugin.json.activities.RestActivity`
 - `com.tibco.pe.core.CallProcessActivity`

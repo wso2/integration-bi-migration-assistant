@@ -19,6 +19,8 @@
 package tibco.analyzer;
 
 import common.LoggingUtils;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 import tibco.LoggingContext;
 import tibco.converter.ConversionUtils;
 import tibco.model.PartnerLink;
@@ -33,11 +35,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Stack;
+import java.util.stream.Stream;
 
 import static common.BallerinaModel.TypeDesc.BuiltinType.XML;
 
@@ -77,6 +82,8 @@ public class ProcessAnalysisContext implements LoggingContext {
             new HashMap<>();
 
     private final Set<Scope.Flow.Activity> activities = new HashSet<>();
+    // Insertion order is analysis order, which keeps name resolution deterministic
+    private final Map<Scope.Flow.Activity, List<Scope>> enclosingScopes = new LinkedHashMap<>();
     private final Set<Scope.Flow.Link> links = new HashSet<>();
 
     public Map<Scope.Flow.Link, Collection<Scope.Flow.Activity>> getDestinationMap() {
@@ -156,7 +163,18 @@ public class ProcessAnalysisContext implements LoggingContext {
         links.add(link);
     }
 
+    /**
+     * Scopes around each analysed activity, innermost first, in analysis order. Names are only unique within a
+     * scope, so name lookups need these to resolve a name from the right place.
+     */
+    public Map<Scope.Flow.Activity, List<Scope>> getEnclosingScopes() {
+        return Collections.unmodifiableMap(enclosingScopes);
+    }
+
     public void allocateActivityNameIfNeeded(Scope.Flow.Activity activity) {
+        if (!scopeStack.isEmpty()) {
+            enclosingScopes.putIfAbsent(activity, List.copyOf(scopeStack.reversed()));
+        }
         Map<Scope.Flow.Activity, String> activityFunctionNames =
                 projectAnalysisContext.activityFunctionNames();
         if (activityFunctionNames.containsKey(activity)) {
@@ -172,10 +190,12 @@ public class ProcessAnalysisContext implements LoggingContext {
             case Scope.Flow.Activity.ReceiveEvent ignored -> "receiveEvent";
             case Scope.Flow.Activity.Reply ignored -> "reply";
             case Scope.Flow.Activity.CatchAll ignored -> "catchAll";
+            case Scope.Flow.Activity.Catch ignored -> "catch";
             case Scope.Flow.Activity.Throw ignored -> "throw";
             case Scope.Flow.Activity.NestedScope ignored -> "nestedScope";
             case Scope.Flow.Activity.Assign ignored -> "assign";
             case Scope.Flow.Activity.Foreach ignored -> "forEach";
+            case Scope.Flow.Activity.RepeatUntil ignored -> "repeatUntil";
             case Scope.Flow.Activity.UnhandledActivity ignored -> {
                 unhandledActivityCount++;
                 yield "unhandled";
@@ -186,10 +206,35 @@ public class ProcessAnalysisContext implements LoggingContext {
             }
             case ExplicitTransitionGroup.InlineActivity inlineActivity -> inlineActivity.name();
         };
-        String activityName = ConversionUtils.getSanitizedUniqueName(prefix,
-                activityFunctionNames.values());
+        String activityName = ConversionUtils.getSanitizedUniqueIdentifier(designerName(activity).orElse(prefix),
+                projectAnalysisContext.unavailableActivityFunctionNames());
         activityFunctionNames.put(activity, activityName);
         activities.add(activity);
+    }
+
+    private static Optional<String> designerName(Scope.Flow.Activity activity) {
+        if (activity instanceof ExplicitTransitionGroup.InlineActivity) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(activity.element())
+                .flatMap(element -> nameAttribute(element).or(() -> wrappedActivityName(element)));
+    }
+
+    private static Optional<String> nameAttribute(Element element) {
+        return Optional.of(element.getAttribute("name")).filter(name -> !name.isBlank());
+    }
+
+    private static Optional<String> wrappedActivityName(Element element) {
+        if (!element.getTagName().endsWith("extensionActivity")) {
+            return Optional.empty();
+        }
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child) {
+                return nameAttribute(child);
+            }
+        }
+        return Optional.empty();
     }
 
     public void addDestination(Scope.Flow.Activity source, Scope.Flow.Activity destination) {
@@ -257,15 +302,27 @@ public class ProcessAnalysisContext implements LoggingContext {
         if (controlFlowFunctions.containsKey(scope)) {
             return;
         }
-        String name = scope.name();
-        if (name.isEmpty()) {
-            name = "anonScope";
-        }
-        Set<String> controlFlowFunctionNames = projectAnalysisContext.controlFlowFunctionNames();
-        name = ConversionUtils.getSanitizedUniqueName(name, controlFlowFunctionNames);
-        controlFlowFunctionNames.add(name);
+        String name = allocateControlFlowBaseName(scope.name().isEmpty() ? "anonScope" : scope.name());
         controlFlowFunctions.put(scope, new AnalysisResult.ControlFlowFunctions(name + "ScopeFn",
                 name + "ActivityRunner", name + "FaultHandler"));
+    }
+
+    private String allocateControlFlowBaseName(String name) {
+        Set<String> controlFlowFunctionNames = projectAnalysisContext.controlFlowFunctionNames();
+        Set<String> reservedSymbols = projectAnalysisContext.unavailableActivityFunctionNames();
+        Set<String> rejectedBaseNames = new HashSet<>(controlFlowFunctionNames);
+        String baseName = ConversionUtils.getSanitizedUniqueName(name, rejectedBaseNames);
+        while (controlFlowFunctionIsReserved(baseName, reservedSymbols)) {
+            rejectedBaseNames.add(baseName);
+            baseName = ConversionUtils.getSanitizedUniqueName(name, rejectedBaseNames);
+        }
+        controlFlowFunctionNames.add(baseName);
+        return baseName;
+    }
+
+    private static boolean controlFlowFunctionIsReserved(String baseName, Set<String> reservedSymbols) {
+        return Stream.of("ScopeFn", "ActivityRunner", "FaultHandler")
+                .anyMatch(suffix -> reservedSymbols.contains(baseName + suffix));
     }
 
 
@@ -273,10 +330,7 @@ public class ProcessAnalysisContext implements LoggingContext {
         if (transitionGroupControlFlowFunctions.containsKey(transitionGroup)) {
             return;
         }
-        String name = "scope" + transitionGroupControlFlowFunctions.size();
-        Set<String> controlFlowFunctionNames = projectAnalysisContext.controlFlowFunctionNames();
-        name = ConversionUtils.getSanitizedUniqueName(name, controlFlowFunctionNames);
-        controlFlowFunctionNames.add(name);
+        String name = allocateControlFlowBaseName("scope" + transitionGroupControlFlowFunctions.size());
         transitionGroupControlFlowFunctions.put(transitionGroup,
                 new AnalysisResult.ControlFlowFunctions(
                         name + "ScopeFn",
@@ -332,6 +386,10 @@ public class ProcessAnalysisContext implements LoggingContext {
 
     public Map<String, XSD.XSDType> xsdTypes() {
         return projectAnalysisContext.xsdTypes();
+    }
+
+    Set<String> reservedTypeNames() {
+        return projectAnalysisContext.reservedTypeNames();
     }
 
     @Override

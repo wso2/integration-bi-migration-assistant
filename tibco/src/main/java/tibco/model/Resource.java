@@ -18,6 +18,7 @@
 
 package tibco.model;
 
+import org.jetbrains.annotations.NotNull;
 import tibco.util.PathMatcher;
 
 import java.util.Collection;
@@ -46,7 +47,11 @@ public sealed interface Resource {
         HTTP_SHARED,
         HTTP_CLIENT,
         JMS_SHARED,
-        SHARED_VARIABLE
+        SFTP,
+        SAP_CONNECTION,
+        DATA_FORMAT,
+        SHARED_VARIABLE,
+        SHARED_LOCK
     }
 
     record ResourceIdentifier(ResourceKind kind, String path) {
@@ -98,13 +103,61 @@ public sealed interface Resource {
         }
     }
 
-    record HTTPClientResource(String name, String path, Optional<Integer> port,
+    record HTTPClientResource(String name, String path, Optional<String> host, Optional<Integer> port, boolean ssl,
                               Collection<SubstitutionBinding> substitutionBindings)
             implements Resource {
 
         @Override
         public ResourceKind kind() {
             return ResourceKind.HTTP_CLIENT;
+        }
+    }
+
+    record SFTPResource(String name, String path, boolean privKeyAuth, Map<String, String> configuration,
+                        Collection<SubstitutionBinding> substitutionBindings) implements Resource {
+
+        public SFTPResource {
+            assert path != null && !path.isEmpty() : "SFTP resource path must not be empty";
+        }
+
+        @Override
+        public @NotNull ResourceKind kind() {
+            return ResourceKind.SFTP;
+        }
+    }
+
+    record SAPConnectionResource(String name, String path, Map<String, String> configuration,
+                                 Collection<SubstitutionBinding> substitutionBindings) implements Resource {
+
+        public SAPConnectionResource {
+            assert path != null && !path.isEmpty() : "SAP connection resource path must not be empty";
+        }
+
+        @Override
+        public @NotNull ResourceKind kind() {
+            return ResourceKind.SAP_CONNECTION;
+        }
+    }
+
+    record DataFormatResource(String name, String path, String columnSeparator, String lineSeparator,
+                              String rowNamespace, String rowName, List<String> fieldNames) implements Resource {
+
+        public DataFormatResource {
+            assert path != null && !path.isEmpty() : "Data format resource path must not be empty";
+            assert !columnSeparator.isEmpty() : "Data format column separator must not be empty";
+            assert !lineSeparator.isEmpty() : "Data format line separator must not be empty";
+            assert !rowName.isEmpty() : "Data format row element name must not be empty";
+            fieldNames = List.copyOf(fieldNames);
+        }
+
+        @Override
+        public Collection<SubstitutionBinding> substitutionBindings() {
+            return List.of();
+        }
+
+        @Override
+        public @NotNull ResourceKind kind() {
+            return ResourceKind.DATA_FORMAT;
         }
     }
 
@@ -149,6 +202,23 @@ public sealed interface Resource {
         @Override
         public ResourceKind kind() {
             return ResourceKind.SHARED_VARIABLE;
+        }
+    }
+
+    record SharedLock(String name, String path, boolean multiEngine) implements Resource {
+
+        public SharedLock {
+            assert path != null && !path.isBlank() : "lock resource path must not be blank";
+        }
+
+        @Override
+        public @NotNull Collection<SubstitutionBinding> substitutionBindings() {
+            return List.of();
+        }
+
+        @Override
+        public @NotNull ResourceKind kind() {
+            return ResourceKind.SHARED_LOCK;
         }
     }
 }

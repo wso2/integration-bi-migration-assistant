@@ -35,6 +35,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -64,19 +65,12 @@ public final class DefaultAnalysisPass extends AnalysisPass {
         Map<Process, Map<String, String>> variableTypes = Map.of(process, cx.getVariableTypes());
         Map<Process, Collection<Scope>> scopes = Map.of(process,
                 cx.getDependencyGraphs().keySet());
-        record ActivityNames(String name, Scope.Flow.Activity activity) {
-        }
-        Map<String, Scope.Flow.Activity> activityByName = cx.getActivities().stream()
-                .filter(each -> each instanceof Scope.Flow.Activity.ActivityWithName)
-                .map(each -> (Scope.Flow.Activity.ActivityWithName) each)
-                .filter(each -> each.getName().isPresent())
-                .map(each -> new ActivityNames(each.getName().get(), each))
-                .collect(Collectors.toMap(ActivityNames::name, ActivityNames::activity));
         return new AnalysisResultImpl(cx.getDestinationMap(), cx.getSourceMap(),
                 activityData, partnerLinkBindings, cx.getQueryIndex(), inputTypeNames, outputTypeName, variableTypes,
-                cx.getDependencyGraphs(), cx.getControlFlowFunctions(), scopes, activityByName,
+                cx.getDependencyGraphs(), cx.getControlFlowFunctions(), scopes,
+                ActivityNameIndex.from(cx.getEnclosingScopes()),
                 cx.getExplicitTransitionGroupDependencyGraph(), cx.getTransitionGroupControlFlowFunctions(),
-                cx.xsdTypes(), Collections.emptySet(), TibcoAnalysisReport.empty()
+                cx.xsdTypes(), cx.reservedTypeNames(), Collections.emptySet(), TibcoAnalysisReport.empty()
         );
     }
 
@@ -106,11 +100,14 @@ public final class DefaultAnalysisPass extends AnalysisPass {
         explicitTransitionGroup.startActivity().ifPresent(startActivity -> {
             activityNodes.put(startActivity.name(), cx.activityNode(startActivity));
             graph.addRoot(activityNodes.get(startActivity.name()));
-            explicitTransitionGroup.transitions().forEach(transition -> {
-                analyseTransition(cx, explicitTransitionGroup, transition);
-            });
             cx.allocateActivityNameIfNeeded(startActivity);
         });
+        explicitTransitionGroup.transitions().forEach(transition -> {
+            analyseTransition(cx, explicitTransitionGroup, transition);
+        });
+        if (explicitTransitionGroup.startActivity().isEmpty()) {
+            addStartNameRoots(explicitTransitionGroup, graph, activityNodes);
+        }
         explicitTransitionGroup.activities().forEach(cx::allocateActivityNameIfNeeded);
         explicitTransitionGroup.activities().stream()
                 .flatMap(each -> {
@@ -122,6 +119,17 @@ public final class DefaultAnalysisPass extends AnalysisPass {
                 })
                 .map(ExplicitTransitionGroup.InlineActivityWithBody::body)
                 .forEach(each -> analyseExplicitTransitionGroup(cx, each));
+    }
+
+    private void addStartNameRoots(ExplicitTransitionGroup explicitTransitionGroup,
+            Graph<AnalysisResult.GraphNode> graph, Map<String, AnalysisResult.GraphNode> activityNodes) {
+        explicitTransitionGroup.startName().ifPresent(startName -> explicitTransitionGroup.transitions().stream()
+                .filter(transition -> startName.equals(transition.from()))
+                .map(ExplicitTransitionGroup.Transition::to)
+                .distinct()
+                .map(activityNodes::get)
+                .filter(Objects::nonNull)
+                .forEach(graph::addRoot));
     }
 
     @Override
@@ -235,9 +243,15 @@ public final class DefaultAnalysisPass extends AnalysisPass {
         cx.allocateControlFlowFunctionsIfNeeded(scope);
         cx.pushScope(scope);
         scope.flows().forEach(flow -> analyseFlow(cx, flow));
-        scope.faultHandlers().forEach(faultHandler -> analyseActivity(cx, faultHandler));
+        analyseFaultHandlers(cx, scope.faultHandlers());
         scope.sequence().forEach(sequence -> analyseSequence(cx, sequence));
         cx.popScope();
+    }
+
+    private void analyseFaultHandlers(ProcessAnalysisContext cx, Collection<Scope.FaultHandler> faultHandlers) {
+        cx.getInSequence().push(false);
+        faultHandlers.forEach(faultHandler -> analyseActivity(cx, faultHandler));
+        cx.getInSequence().pop();
     }
 
     @Override
@@ -274,9 +288,6 @@ public final class DefaultAnalysisPass extends AnalysisPass {
 
     @Override
     protected void analyseActivity(ProcessAnalysisContext cx, Scope.Flow.Activity activity) {
-        if (activity instanceof Scope.Flow.Activity.Empty) {
-            return;
-        }
         boolean isInSequence = cx.getInSequence().peek();
         cx.allocateActivityNameIfNeeded(activity);
         if (activity instanceof Scope.Flow.Activity.ActivityWithSources activityWithSources) {

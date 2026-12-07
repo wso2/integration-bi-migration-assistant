@@ -9,8 +9,9 @@ function HTTP_Receiver(Context cx) returns error? {
 
 function LogLoadedVars(Context cx) returns error? {
     xml var0 = xml `<root></root>`;
-    xml var1 = check xslt:transform(var0, xml `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable"/><xsl:param name="loadJobSharedVariable"/>     <xsl:template name="Transform0" match="/">
+    xml var1 = check xml:fromString(string `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable"/><xsl:param name="loadJobSharedVariable"/>
+     <xsl:template name="Transform0" match="/">
         <ns:ActivityInput xmlns:ns="http://www.tibco.com/pe/EngineTypes">
                     
     <message>
@@ -32,16 +33,18 @@ function LogLoadedVars(Context cx) returns error? {
 </ns:ActivityInput>
 
     </xsl:template>
-</xsl:stylesheet>`, cx.variables);
-    xml var2 = var1/**/<message>/*;
-    log:printInfo(var2.toString());
-    addToContext(cx, "LogLoadedVars", var2);
+</xsl:stylesheet>`);
+    xml var2 = check xslt:transform(var0, var1, cx.variables);
+    xml var3 = var2/**/<message>/*;
+    log:printInfo(var3.toString());
+    addToContext(cx, "LogLoadedVars", var3);
 }
 
 function LogLoadedVars2(Context cx) returns error? {
     xml var0 = xml `<root></root>`;
-    xml var1 = check xslt:transform(var0, xml `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable2"/><xsl:param name="loadJobSharedVariable2"/>     <xsl:template name="Transform3" match="/">
+    xml var1 = check xml:fromString(string `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable2"/><xsl:param name="loadJobSharedVariable2"/>
+     <xsl:template name="Transform3" match="/">
         <ns:ActivityInput xmlns:ns="http://www.tibco.com/pe/EngineTypes">
                     
     <message>
@@ -63,16 +66,18 @@ function LogLoadedVars2(Context cx) returns error? {
 </ns:ActivityInput>
 
     </xsl:template>
-</xsl:stylesheet>`, cx.variables);
-    xml var2 = var1/**/<message>/*;
-    log:printInfo(var2.toString());
-    addToContext(cx, "LogLoadedVars2", var2);
+</xsl:stylesheet>`);
+    xml var2 = check xslt:transform(var0, var1, cx.variables);
+    xml var3 = var2/**/<message>/*;
+    log:printInfo(var3.toString());
+    addToContext(cx, "LogLoadedVars2", var3);
 }
 
 function MapperXMLPayload(Context cx) returns error? {
     xml var0 = xml `<root></root>`;
-    xml var1 = check xslt:transform(var0, xml `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable2"/><xsl:param name="loadJobSharedVariable2"/>     <xsl:template name="Transform4" match="/">
+    xml var1 = check xml:fromString(string `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable2"/><xsl:param name="loadJobSharedVariable2"/>
+     <xsl:template name="Transform4" match="/">
         <payload>
                     
     <results>
@@ -94,9 +99,10 @@ function MapperXMLPayload(Context cx) returns error? {
 </payload>
 
     </xsl:template>
-</xsl:stylesheet>`, cx.variables);
-    xml var2 = xml `<root>${var1}</root>`;
-    addToContext(cx, "MapperXMLPayload", var2);
+</xsl:stylesheet>`);
+    xml var2 = check xslt:transform(var0, var1, cx.variables);
+    xml var3 = xml `<root>${var2}</root>`;
+    addToContext(cx, "MapperXMLPayload", var3);
 }
 
 function loadJobSharedVariable(Context cx) returns error? {
@@ -136,25 +142,26 @@ function scope0ActivityRunner(Context cx) returns error? {
     check MapperXMLPayload(cx);
 }
 
-function scope0FaultHandler(error err, Context cx) returns () {
-    panic err;
+function scope0FaultHandler(error err, Context cx) returns error? {
+    return err;
 }
 
-function scope0ScopeFn(Context cx) returns () {
+function scope0ScopeFn(Context cx) returns error? {
     error? result = scope0ActivityRunner(cx);
     if result is error {
-        scope0FaultHandler(result, cx);
+        check scope0FaultHandler(result, cx);
     }
 }
 
-function start_Processes_Main_process(Context cx) returns () {
+function start_Processes_Main_process(Context cx) returns error? {
     return scope0ScopeFn(cx);
 }
 
 function storeJobSharedVariable(Context cx) returns error? {
     xml var0 = xml `<root></root>`;
-    xml var1 = check xslt:transform(var0, xml `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadJobSharedVariable"/>     <xsl:template name="Transform2" match="/">
+    xml var1 = check xml:fromString(string `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadJobSharedVariable"/>
+     <xsl:template name="Transform2" match="/">
         <root>
                     
     <count>
@@ -166,15 +173,17 @@ function storeJobSharedVariable(Context cx) returns error? {
 </root>
 
     </xsl:template>
-</xsl:stylesheet>`, cx.variables);
-    setSharedVariable(cx, "sharedVariable", var1);
-    addToContext(cx, "storeJobSharedVariable", var1);
+</xsl:stylesheet>`);
+    xml var2 = check xslt:transform(var0, var1, cx.variables);
+    setSharedVariable(cx, "sharedVariable", var2);
+    addToContext(cx, "storeJobSharedVariable", var2);
 }
 
 function storeSharedVariable(Context cx) returns error? {
     xml var0 = xml `<root></root>`;
-    xml var1 = check xslt:transform(var0, xml `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable"/>     <xsl:template name="Transform1" match="/">
+    xml var1 = check xml:fromString(string `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:pd="http://xmlns.tibco.com/bw/process/2003" xmlns:ns="http://www.tibco.com/pe/EngineTypes" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0"><xsl:param name="loadSharedVariable"/>
+     <xsl:template name="Transform1" match="/">
         <root>
                     
     <count>
@@ -186,21 +195,10 @@ function storeSharedVariable(Context cx) returns error? {
 </root>
 
     </xsl:template>
-</xsl:stylesheet>`, cx.variables);
-    setSharedVariable(cx, "callVar", var1);
-    addToContext(cx, "storeSharedVariable", var1);
-}
-
-function getSharedVariable(Context cx, string varName) returns xml {
-    SharedVariableContext varContext = cx.sharedVariables.get(varName);
-    function () returns xml getter = varContext.getter;
-    return getter();
-}
-
-function setSharedVariable(Context cx, string varName, xml value) {
-    SharedVariableContext varContext = cx.sharedVariables.get(varName);
-    function (xml) setter = varContext.setter;
-    setter(value);
+</xsl:stylesheet>`);
+    xml var2 = check xslt:transform(var0, var1, cx.variables);
+    setSharedVariable(cx, "callVar", var2);
+    addToContext(cx, "storeSharedVariable", var2);
 }
 
 function addToContext(Context context, string varName, xml value) {
@@ -208,6 +206,12 @@ function addToContext(Context context, string varName, xml value) {
     xml transformed = xml `<root>${children}</root>`;
     context.variables[varName] = transformed;
     context.result = value;
+}
+
+function getSharedVariable(Context cx, string varName) returns xml {
+    SharedVariableContext varContext = cx.sharedVariables.get(varName);
+    function () returns xml getter = varContext.getter;
+    return getter();
 }
 
 function initContext(map<xml> initVariables = {},
@@ -229,4 +233,10 @@ function initContext(map<xml> initVariables = {},
         sharedVariables[key] = jobSharedVariables.get(key);
     }
     return {variables: initVariables, result: xml `<root/>`, sharedVariables};
+}
+
+function setSharedVariable(Context cx, string varName, xml value) {
+    SharedVariableContext varContext = cx.sharedVariables.get(varName);
+    function (xml) setter = varContext.setter;
+    setter(value);
 }

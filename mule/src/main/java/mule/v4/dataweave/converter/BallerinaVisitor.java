@@ -31,6 +31,7 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -125,6 +126,8 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         String statement = ballerinaType + " " + ctx.IDENTIFIER().getText() + " " + ctx.ASSIGN().getText() + " "
                 + valueExpr + ";";
         this.dwContext.currentScriptContext.addStatement(new BallerinaStatement(statement));
+        // The variable hides a built-in of the same name, such as correlationId
+        this.dwContext.currentScriptContext.varNames.put(ctx.IDENTIFIER().getText(), ctx.IDENTIFIER().getText());
         stats.record(DWConstruct.VARIABLE_DECLARATION, true);
         return null;
     }
@@ -299,8 +302,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         } else if (queryParamAttributeAccess) {
             handleAttributeQueryParamAccess(ctx.primaryExpression(), ctx.selectorExpression());
         } else {
-            visit(ctx.primaryExpression());
-            visit(ctx.selectorExpression());
+            visitSelection(ctx.primaryExpression(), ctx.selectorExpression());
         }
         if (headerAttributeAccess | uriParamAttributeAccess) {
             dwContext.append(" : ");
@@ -334,6 +336,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         contextRequestMethodCall(selectorExpression, "hasHeader");
         exprBuilder.append(" ? ");
         contextRequestMethodCall(selectorExpression, "getHeader");
+        dwContext.addCheckExpr();
     }
 
     private void contextRequestMethodCall(DataWeaveParser.SelectorExpressionContext selectorExpression,
@@ -360,6 +363,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         attributeAttributeUriParamAccess(selectorExpression, "hasKey");
         exprBuilder.append(" ? ");
         attributeAttributeUriParamAccess(selectorExpression, "get");
+        dwContext.addCheckExpr();
     }
 
     private void attributeAttributeUriParamAccess(DataWeaveParser.SelectorExpressionContext selectorExpression,
@@ -738,7 +742,9 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         visit(ctx.logicalOrExpression(0));
         if (ctx.DEFAULT() != null) {
             String leftExpr = dwContext.getExpression();
-            if (DWUtils.parenthesisNeeded(leftExpr)) {
+            if (leftExpr.equals(Constants.CORRELATION_ID_FIELD_ACCESS)) {
+                leftExpr = Constants.NILABLE_CORRELATION_ID;
+            } else if (DWUtils.parenthesisNeeded(leftExpr)) {
                 leftExpr = "(" + leftExpr + ")";
             }
             visit(ctx.logicalOrExpression(1));
@@ -924,6 +930,9 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
     @Override
     public Void visitDoBlock(DataWeaveParser.DoBlockContext ctx) {
         String mainExpr = dwContext.getExpression();
+        // The variables of a do block hide a built-in of the same name, such as correlationId, only inside the block
+        Map<String, String> outerVarNames = dwContext.currentScriptContext.varNames;
+        dwContext.currentScriptContext.varNames = new HashMap<>(outerVarNames);
         List<String> letVariables = new ArrayList<>();
         if (ctx.header() != null) {
             for (DataWeaveParser.DirectiveContext directive : ctx.header().directive()) {
@@ -937,6 +946,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         }
         visit(ctx.expression());
         String resultExpr = dwContext.getExpression();
+        dwContext.currentScriptContext.varNames = outerVarNames;
         dwContext.append(mainExpr);
         if (letVariables.isEmpty()) {
             dwContext.append(resultExpr);
@@ -954,6 +964,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         visit(ctx.expression());
         String valueExpr = dwContext.getExpression();
         ballerinaType = dwType.equals(DWUtils.NUMBER) ? refineNumberType(valueExpr, ballerinaType) : ballerinaType;
+        dwContext.currentScriptContext.varNames.put(ctx.IDENTIFIER().getText(), ctx.IDENTIFIER().getText());
         stats.record(DWConstruct.VARIABLE_DECLARATION, true);
         return ballerinaType + " " + ctx.IDENTIFIER().getText() + " = " + valueExpr;
     }
@@ -1256,7 +1267,7 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         if (headerAttributeAccess) {
             StringBuilder exprBuilder = this.dwContext.currentScriptContext.exprBuilder;
             handleAttributeHeaderAccess(ctx.primaryExpression(), ctx.selectorExpression());
-            exprBuilder.append(": error(\"no such header\"))");
+            exprBuilder.append(": ())");
         } else if (uriParamAttributeAccess) {
             StringBuilder exprBuilder = this.dwContext.currentScriptContext.exprBuilder;
             handleAttributeUriParamAccess(ctx.primaryExpression(), ctx.selectorExpression());
@@ -1264,10 +1275,61 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         } else if (queryParamAttributeAccess) {
             handleAttributeQueryParamAccess(ctx.primaryExpression(), ctx.selectorExpression());
         } else {
-            visit(ctx.primaryExpression());
-            visit(ctx.selectorExpression());
+            visitSelection(ctx.primaryExpression(), ctx.selectorExpression());
         }
         return null;
+    }
+
+    private void visitSelection(DataWeaveParser.PrimaryExpressionContext primaryExpression,
+                                DataWeaveParser.SelectorExpressionContext selectorExpression) {
+        Optional<String> varName = selectedVarName(primaryExpression, selectorExpression);
+        if (varName.isPresent()) {
+            dwContext.currentScriptContext.currentType = DWUtils.IDENTIFIER;
+            dwContext.append(ConversionUtils.readVar(ctx, varName.get()));
+            stats.record(DWConstruct.IDENTIFIER, true);
+            stats.record(DWConstruct.SINGLE_VALUE_SELECTOR, true);
+            return;
+        }
+        visit(primaryExpression);
+        if (selectorExpression instanceof DataWeaveParser.SingleValueSelectorContext && readsVar(primaryExpression)) {
+            // A field of an unset variable is null in DataWeave, but lax field access on nil is an error
+            boolean inDefaultAccess = dwContext.inDefaultAccess;
+            dwContext.inDefaultAccess = true;
+            visit(selectorExpression);
+            dwContext.inDefaultAccess = inDefaultAccess;
+            return;
+        }
+        visit(selectorExpression);
+    }
+
+    private boolean readsVar(DataWeaveParser.PrimaryExpressionContext primaryExpression) {
+        if (!(primaryExpression instanceof DataWeaveParser.SelectorExpressionWrapperContext selection)) {
+            return false;
+        }
+        return selectedVarName(selection.primaryExpression(), selection.selectorExpression()).isPresent()
+                || selection.selectorExpression() instanceof DataWeaveParser.SingleValueSelectorContext
+                && readsVar(selection.primaryExpression());
+    }
+
+    private Optional<String> selectedVarName(DataWeaveParser.PrimaryExpressionContext primaryExpression,
+                                             DataWeaveParser.SelectorExpressionContext selectorExpression) {
+        if (!isVarsReference(primaryExpression)) {
+            return Optional.empty();
+        }
+        if (selectorExpression instanceof DataWeaveParser.SingleValueSelectorContext nameSelector) {
+            return Optional.of(nameSelector.IDENTIFIER().getText());
+        }
+        if (selectorExpression instanceof DataWeaveParser.KeySelectorContext keySelector) {
+            String quotedKey = keySelector.STRING().getText();
+            return Optional.of(quotedKey.substring(1, quotedKey.length() - 1));
+        }
+        return Optional.empty();
+    }
+
+    private boolean isVarsReference(DataWeaveParser.PrimaryExpressionContext primaryExpression) {
+        return primaryExpression instanceof DataWeaveParser.IdentifierExpressionContext
+                && primaryExpression.getText().equals(Constants.VARS_REF)
+                && !dwContext.currentScriptContext.varNames.containsKey(Constants.VARS_REF);
     }
 
     @Override
@@ -1281,7 +1343,9 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
             accessOp = ".";
         }
         dwContext.append(accessOp).append(ctx.IDENTIFIER().getText());
-        dwContext.addCheckExpr(); // TODO: sometimes 'check' not needed
+        if (!dwContext.inKeyAccess) {
+            dwContext.addCheckExpr(); // TODO: sometimes 'check' not needed
+        }
         stats.record(DWConstruct.SINGLE_VALUE_SELECTOR, true);
         return null;
     }
@@ -1289,8 +1353,8 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
     @Override
     public Void visitKeySelector(DataWeaveParser.KeySelectorContext ctx) {
         assert dwContext.inKeyAccess;
-        dwContext.append(ctx.STRING().getText());
-        dwContext.addCheckExpr();
+        String quotedKey = ctx.STRING().getText();
+        dwContext.append(quotedKey.substring(1, quotedKey.length() - 1));
         stats.record(DWConstruct.SINGLE_VALUE_SELECTOR, true);
         return null;
     }
@@ -1349,6 +1413,15 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
         }
         if (this.dwContext.currentScriptContext.varNames.containsKey(identifier)) {
             this.dwContext.append(this.dwContext.currentScriptContext.varNames.get(identifier));
+            return null;
+        }
+        if (identifier.equals(Constants.CORRELATION_ID_REF)) {
+            this.dwContext.append(Constants.CORRELATION_ID_FIELD_ACCESS);
+            return null;
+        }
+        if (identifier.equals(Constants.VARS_REF)) {
+            this.ctx.projectCtx.readsVarsContainer = true;
+            this.dwContext.append(Constants.VARS_FIELD_ACCESS);
             return null;
         }
         if (identifier.equals(DWUtils.DW_PAYLOAD_IDENTIFIER)) {

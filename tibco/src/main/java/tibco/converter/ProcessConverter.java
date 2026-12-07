@@ -20,11 +20,8 @@ package tibco.converter;
 
 import common.BallerinaModel;
 import common.BallerinaModel.Expression;
-import common.BallerinaModel.Expression.BinaryLogical;
 import common.BallerinaModel.Expression.Check;
-import common.BallerinaModel.Expression.CheckPanic;
 import common.BallerinaModel.Expression.FunctionCall;
-import common.BallerinaModel.Expression.Panic;
 import common.BallerinaModel.Expression.StringConstant;
 import common.BallerinaModel.Expression.TypeCheckExpression;
 import common.BallerinaModel.Expression.VariableReference;
@@ -32,7 +29,6 @@ import common.BallerinaModel.Expression.XMLTemplate;
 import common.BallerinaModel.Parameter;
 import common.BallerinaModel.Statement;
 import common.BallerinaModel.Statement.Return;
-import common.BallerinaModel.Statement.VarAssignStatement;
 import common.BallerinaModel.Statement.VarDeclStatment;
 import common.BallerinaModel.TypeDesc;
 import common.BallerinaModel.TypeDesc.UnionTypeDesc;
@@ -52,15 +48,25 @@ import tibco.model.Scope.Flow.Activity.Expression.XPath;
 import tibco.model.Type;
 import tibco.model.Variable;
 
+import java.math.BigDecimal;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -70,7 +76,6 @@ import static common.BallerinaModel.TypeDesc.BuiltinType.NIL;
 import static common.BallerinaModel.TypeDesc.BuiltinType.STRING;
 import static common.BallerinaModel.TypeDesc.BuiltinType.XML;
 import static common.ConversionUtils.exprFrom;
-import static common.ConversionUtils.stmtFrom;
 import static tibco.converter.Library.FILE;
 import static tibco.converter.Library.JMS;
 
@@ -79,16 +84,42 @@ public class ProcessConverter {
     private ProcessConverter() {
     }
 
-    static @NotNull BallerinaModel.Service convertStartActivityService(
-            ProcessContext cx, ExplicitTransitionGroup group) {
-        ExplicitTransitionGroup.InlineActivity startActivity = group.startActivity().get();
+    static @NotNull TypeConversionResult convertStartActivity(ProcessContext cx, ExplicitTransitionGroup group) {
+        ExplicitTransitionGroup.InlineActivity startActivity = group.startActivity().orElseThrow();
         return switch (startActivity) {
-            case HttpEventSource httpEventSource -> createHTTPServiceForStartActivity(cx, group, httpEventSource);
-            case FileEventSource fileEventSource -> createFileEventServiceForStartActivity(cx, group, fileEventSource);
+            case HttpEventSource httpEventSource ->
+                    serviceResult(createHTTPServiceForStartActivity(cx, group, httpEventSource));
+            case FileEventSource fileEventSource ->
+                    serviceResult(createFileEventServiceForStartActivity(cx, group, fileEventSource));
             case ExplicitTransitionGroup.InlineActivity.JMSQueueEventSource jmsQueueEventSource ->
-                    createJMSListenerServiceForStartActivity(cx, group, jmsQueueEventSource);
-            default -> createFallbackServices(cx, startActivity);
+                    serviceResult(createJMSListenerServiceForStartActivity(cx, group, jmsQueueEventSource));
+            // A service needs a listener; without one the generated `service ... on {` does not parse
+            default -> new TypeConversionResult(List.of(),
+                    Optional.of(createFallbackStarterFunction(cx, startActivity)));
         };
+    }
+
+    private static @NotNull TypeConversionResult serviceResult(BallerinaModel.Service service) {
+        assert service != null : "Service cannot be null";
+        return new TypeConversionResult(List.of(service), Optional.empty());
+    }
+
+    private static BallerinaModel.@NotNull Function createFallbackStarterFunction(
+            ProcessContext cx, ExplicitTransitionGroup.InlineActivity startActivity) {
+        assert cx != null : "Process context cannot be null";
+        assert startActivity != null : "Start activity cannot be null";
+        cx.log(LoggingUtils.Level.WARN,
+                "Unsupported start activity %s generating fallback function".formatted(startActivity.name()));
+        List<Statement> body = List.of(
+                new Statement.Comment("FIXME: unsupported start activity: %s".formatted(startActivity.name())),
+                new Statement.Comment(("FIXME: replace this function with a listener and service that builds "
+                        + "a Context via %s and calls %s").formatted(cx.getInitContextFn(),
+                        cx.getProcessStartFunction().name()))
+        );
+        return new BallerinaModel.Function(Optional.empty(),
+                cx.projectContext.allocateModuleSymbol(
+                        "unsupported_" + cx.process.name() + "_" + startActivity.name()),
+                List.of(), Optional.empty(), new BallerinaModel.BlockFunctionBody(body));
     }
 
     private static BallerinaModel.Service createFileEventServiceForStartActivity(ProcessContext cx,
@@ -115,7 +146,8 @@ public class ProcessConverter {
         Parameter parameter = new Parameter("event", ConversionUtils.Constants.FILE_EVENT);
         List<Statement> body = new ArrayList<>();
         VarDeclStatment jobSharedVariables =
-                new VarDeclStatment(new TypeDesc.MapTypeDesc(common.ConversionUtils.typeFrom("SharedVariableContext")),
+                new VarDeclStatment(new TypeDesc.MapTypeDesc(
+                        new TypeDesc.TypeReference(cx.projectContext.sharedVariableContextTypeName())),
                         "jobSharedVariables", exprFrom("{}"));
         body.add(jobSharedVariables);
         body.addAll(initJobSharedVariables(cx.projectContext, jobSharedVariables.ref()));
@@ -141,9 +173,10 @@ public class ProcessConverter {
         body.add(contextDecl);
 
         body.add(new Statement.CallStatement(
-                new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref()))));
+                new Check(new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref())))));
         return new BallerinaModel.Remote(
-                new BallerinaModel.Function(Optional.empty(), event, List.of(parameter), Optional.empty(),
+                new BallerinaModel.Function(Optional.empty(), event, List.of(parameter),
+                        Optional.of(processFnType.returnType()),
                         new BallerinaModel.BlockFunctionBody(body)));
     }
 
@@ -155,24 +188,6 @@ public class ProcessConverter {
                 new BallerinaModel.Listener.FileListener(name, new StringConstant(filePath), true);
         cx.projectContext.addListnerDeclartion(name, listener, List.of(), List.of(FILE));
         return new VariableReference(listener.name());
-    }
-
-    private static BallerinaModel.Service createFallbackServices(ProcessContext cx,
-                                                                 ExplicitTransitionGroup.InlineActivity startActivity) {
-        cx.log(LoggingUtils.Level.WARN,
-                "Unsupported start activity %s generating fallback service".formatted(startActivity.name()));
-        List<Statement> body = List.of(
-                new Statement.Comment("FIXME: service for start activity: %s".formatted(startActivity.name())),
-                new Statement.Comment(
-                        "FIXME: call %s from fixed service".formatted(cx.getProcessStartFunction().name()))
-        );
-
-        BallerinaModel.Remote remoteFn = new BallerinaModel.Remote(
-                new BallerinaModel.Function(Optional.empty(), "onStart", List.of(), Optional.empty(),
-                        new BallerinaModel.BlockFunctionBody(body)));
-
-        return new BallerinaModel.Service("\"" + ConversionUtils.sanitizes(startActivity.name()) + "\"",
-                List.of(), Optional.empty(), List.of(), List.of(), List.of(), List.of(remoteFn), Optional.empty());
     }
 
     private static BallerinaModel.Service createJMSListenerServiceForStartActivity(
@@ -193,13 +208,15 @@ public class ProcessConverter {
         Parameter parameter = new Parameter("message", ConversionUtils.Constants.JMS_MESSAGE_TYPE);
         List<Statement> body = new ArrayList<>();
         VarDeclStatment jobSharedVariables =
-                new VarDeclStatment(new TypeDesc.MapTypeDesc(common.ConversionUtils.typeFrom("SharedVariableContext")),
+                new VarDeclStatment(new TypeDesc.MapTypeDesc(
+                        new TypeDesc.TypeReference(cx.projectContext.sharedVariableContextTypeName())),
                         "jobSharedVariables", exprFrom("{}"));
         body.add(jobSharedVariables);
         body.addAll(initJobSharedVariables(cx.projectContext, jobSharedVariables.ref()));
         body.add(Statement.IfElseStatement.ifStatement(common.ConversionUtils.exprFrom(
                         "%s !is %s".formatted(parameter.name(), ConversionUtils.Constants.JMS_TEXT_MESSAGE)),
-                List.of(common.ConversionUtils.stmtFrom("panic error(\"Unsupported JMS message type\");"))));
+                List.of(new Return<>(new FunctionCall("error",
+                        List.of(new StringConstant("Unsupported JMS message type")))))));
         VarDeclStatment content =
                 new VarDeclStatment(STRING, "content", new Expression.FieldAccess(parameter.ref(), "content"));
         body.add(content);
@@ -216,9 +233,10 @@ public class ProcessConverter {
         body.add(contextDecl);
 
         body.add(new Statement.CallStatement(
-                new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref()))));
+                new Check(new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref())))));
         return new BallerinaModel.Remote(
-                new BallerinaModel.Function(Optional.empty(), "onMessage", List.of(parameter), Optional.empty(),
+                new BallerinaModel.Function(Optional.empty(), "onMessage", List.of(parameter),
+                        Optional.of(processFnType.returnType()),
                         new BallerinaModel.BlockFunctionBody(body)));
     }
 
@@ -263,7 +281,8 @@ public class ProcessConverter {
             ProcessContext cx, ExplicitTransitionGroup group) {
         List<Statement> body = new ArrayList<>();
         VarDeclStatment jobSharedVariables =
-                new VarDeclStatment(new TypeDesc.MapTypeDesc(common.ConversionUtils.typeFrom("SharedVariableContext")),
+                new VarDeclStatment(new TypeDesc.MapTypeDesc(
+                        new TypeDesc.TypeReference(cx.projectContext.sharedVariableContextTypeName())),
                         "jobSharedVariables", exprFrom("{}"));
         body.add(jobSharedVariables);
         body.addAll(initJobSharedVariables(cx.projectContext, jobSharedVariables.ref()));
@@ -286,25 +305,13 @@ public class ProcessConverter {
                 new FunctionCall(cx.getInitContextFn(), List.of(paramXmlDecl.ref(), jobSharedVariables.ref())));
         body.add(contextDecl);
 
-        // TODO: it is better if we can reuse the same logic as Process6 where we use the intrinsic and return
-        //  http response. But we need to refactor how deal with return bindings
         body.add(new Statement.CallStatement(
-                new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref()))));
-        VarDeclStatment resultDecl =
-                        new VarDeclStatment(XML, "response",
-                                        ConversionUtils.getXMLResultFromContext(contextDecl.ref()));
-        body.add(resultDecl);
-        group.returnBindings().ifPresent(binding -> {
-            ActivityConverter.XsltTransformResult transformResult = xsltTransform(cx, resultDecl.ref(), binding);
-            if (!transformResult.nonStandardFunctions().isEmpty()) {
-                        body.add(new Statement.Comment("WARNING: Non-standard XSLT functions detected: " +
-                    String.join(", ", transformResult.nonStandardFunctions())));
-            }
-            body.add(new VarAssignStatement(resultDecl.ref(), transformResult.expression()));
-        });
-        body.add(new Return<>(resultDecl.ref()));
+                new Check(new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref())))));
+        Expression.FieldAccess result = ConversionUtils.getXMLResultFromContext(contextDecl.ref());
+        // The start function root-wraps the bound output for Call Process callers; HTTP clients get the End document.
+        body.add(new Return<>(group.returnBindings().isPresent() ? exprFrom(result + "/*") : result));
         return new BallerinaModel.Resource("'default[string... path]", "",
-                List.of(parameter), Optional.of(XML), body);
+                List.of(parameter), Optional.of(UnionTypeDesc.of(XML, ERROR)), body);
     }
 
     static @NotNull BallerinaModel.TextDocument convertBody(ProcessContext cx, Process5 process,
@@ -333,6 +340,12 @@ public class ProcessConverter {
                 .flatMap(activity -> ActivityConverter.convertActivity(cx, activity).stream())
                 .collect(Collectors.toCollection(ArrayList::new));
         functions.addAll(generateControlFlowFunctions(cx, process));
+        cx.getAnalysisResult().activities().stream()
+                .filter(activity -> activity instanceof Activity.ReceiveEvent receiveEvent
+                        && receiveEvent.timer().isPresent())
+                .findFirst()
+                .ifPresent(activity -> functions.add(
+                        convertTimerStarter(cx, process, (Activity.ReceiveEvent) activity)));
         cx.handledScopes.add(process.scope());
         AnalysisResult analysisResult = cx.getAnalysisResult();
         analysisResult.scopes(process).stream().map(scope -> generateControlFlowFunctionsForScope(cx, scope))
@@ -341,6 +354,168 @@ public class ProcessConverter {
         functions.sort(Comparator.comparing(BallerinaModel.Function::functionName));
         process.nameSpaces().forEach(cx::addNameSpace);
         return cx.serialize(result.service(), functions);
+    }
+
+    private static BallerinaModel.@NotNull Function convertTimerStarter(ProcessContext cx, Process6 process,
+                                                                        Activity.ReceiveEvent receiveEvent) {
+        String processName = ConversionUtils.sanitizes(process.name());
+        String triggerFn = "trigger_" + processName;
+        cx.addModuleDeclaration("listener %s %s_timer = new (%s, %s);".formatted(
+                cx.projectContext.getTimerListenerClass(), processName,
+                timerConfigExpr(cx, process, receiveEvent.timer().orElseThrow()), triggerFn));
+        return new BallerinaModel.Function(triggerFn, List.of(), ConversionUtils.processFunctionType(cx).returnType(),
+                startProcess(cx, readsTimerOutput(receiveEvent)
+                        ? "{\"%s\": %s()}".formatted(ConversionUtils.Constants.CONTEXT_INPUT_NAME,
+                                cx.projectContext.getTimerOutputFn())
+                        : "{}"));
+    }
+
+    // A Timer that can't be resolved becomes an error config, so the program fails at startup with the reason
+    // instead of silently scheduling with a default.
+    private static @NotNull String timerConfigExpr(ProcessContext cx, Process6 process,
+                                                   Activity.ReceiveEvent.TimerEventSource timer) {
+        try {
+            return "{interval: %s, startTime: %s, runOnce: %s}".formatted(timerIntervalExpr(cx, process, timer),
+                    timerStartTimeExpr(cx, process, timer), timer.runOnce());
+        } catch (UnresolvedTimerException e) {
+            cx.log(LoggingUtils.Level.WARN, "Timer %s in process %s: %s".formatted(timer.name(), process.name(),
+                    e.getMessage()));
+            return "error(\"%s\")".formatted(ConversionUtils.escapeString(e.getMessage()));
+        }
+    }
+
+    // Month and Year are approximated as 30 and 365 days. An empty unit means milliseconds.
+    private static final Map<String, BigDecimal> TIMER_UNIT_SECONDS = Map.of(
+            "", new BigDecimal("0.001"),
+            "Millisecond", new BigDecimal("0.001"),
+            "Second", BigDecimal.ONE,
+            "Minute", BigDecimal.valueOf(60),
+            "Hour", BigDecimal.valueOf(3600),
+            "Day", BigDecimal.valueOf(86400),
+            "Week", BigDecimal.valueOf(604800),
+            "Month", BigDecimal.valueOf(2592000),
+            "Year", BigDecimal.valueOf(31536000));
+
+    // TIBCO reads a bound Time Interval as milliseconds and hides Interval Unit, so a unit still stored in the
+    // process is stale.
+    private static @NotNull String timerIntervalExpr(ProcessContext cx, Process6 process,
+                                                     Activity.ReceiveEvent.TimerEventSource timer) {
+        boolean bound = timer.timeInterval().orElse(null) instanceof Activity.ReceiveEvent.TimerValue.ProcessProperty;
+        if (bound && !timer.intervalUnit().isEmpty()) {
+            cx.log(LoggingUtils.Level.WARN, ("Timer %s in process %s: Interval Unit %s is ignored because Time "
+                    + "Interval is property-bound, which TIBCO reads as milliseconds")
+                    .formatted(timer.name(), process.name(), timer.intervalUnit()));
+        }
+        BigDecimal unitSeconds = TIMER_UNIT_SECONDS.get(bound ? "" : timer.intervalUnit());
+        if (unitSeconds == null) {
+            throw new UnresolvedTimerException("Unsupported timer interval unit: " + timer.intervalUnit());
+        }
+        return switch (timer.timeInterval().map(value -> resolveTimerSetting(cx, process, value))
+                .orElse(new TimerSetting.Literal("0"))) {
+            case TimerSetting.Configurable configurable ->
+                    "<decimal>check int:fromString(%s.trim()) / 1000".formatted(configurable.name());
+            case TimerSetting.Literal literal -> {
+                try {
+                    yield BigDecimal.valueOf(Long.parseLong(literal.value().trim())).multiply(unitSeconds)
+                            .stripTrailingZeros().toPlainString();
+                } catch (NumberFormatException e) {
+                    throw new UnresolvedTimerException("Unsupported timer interval: " + literal.value());
+                }
+            }
+        };
+    }
+
+    private static @NotNull String timerStartTimeExpr(ProcessContext cx, Process6 process,
+                                                      Activity.ReceiveEvent.TimerEventSource timer) {
+        if (timer.startTime().isEmpty()) {
+            return "()";
+        }
+        return switch (resolveTimerSetting(cx, process, timer.startTime().get())) {
+            case TimerSetting.Literal literal -> timerStartInstant(literal.value())
+                    .map(instant -> "check time:utcFromString(\"%s\")".formatted(instant))
+                    .orElseGet(() -> "check %s(\"%s\")".formatted(cx.projectContext.getTimerStartTimeFn(),
+                            ConversionUtils.escapeString(literal.value())));
+            case TimerSetting.Configurable configurable ->
+                    "check %s(%s)".formatted(cx.projectContext.getTimerStartTimeFn(), configurable.name());
+        };
+    }
+
+    private static final DateTimeFormatter TIMER_ISO_FORMAT = new DateTimeFormatterBuilder()
+            .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            .optionalStart().appendOffset("+HH:MM", "Z").optionalEnd()
+            .optionalStart().appendOffset("+HHMM", "Z").optionalEnd()
+            .toFormatter();
+    private static final DateTimeFormatter TIMER_TIBCO_FORMAT =
+            DateTimeFormatter.ofPattern("uuuu MMM d H:mm[:ss]", Locale.ENGLISH);
+
+    // Only a start time with an explicit offset is resolved here. A zoneless one uses the machine's zone and a named
+    // zone the runtime's zone rules, so both are left to the generated code.
+    private static @NotNull Optional<Instant> timerStartInstant(String value) {
+        String trimmed = value.trim();
+        String[] parts = trimmed.split(" +");
+        try {
+            if (trimmed.matches("\\d+")) {
+                return Optional.of(Instant.ofEpochMilli(Long.parseLong(trimmed)));
+            }
+            if (trimmed.matches("\\d{4}-.*")) {
+                return Optional.of(OffsetDateTime.parse(trimmed, TIMER_ISO_FORMAT).toInstant());
+            }
+            if (parts.length == 5 && parts[4].matches("UTC|GMT|Z|[+-]\\d{2}:?\\d{2}")) {
+                return Optional.of(LocalDateTime.parse(String.join(" ", Arrays.copyOf(parts, 4)), TIMER_TIBCO_FORMAT)
+                        .atOffset(parts[4].matches("UTC|GMT|Z") ? ZoneOffset.UTC : ZoneOffset.of(parts[4]))
+                        .toInstant());
+            }
+        } catch (DateTimeException e) {
+            return Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    private static @NotNull TimerSetting resolveTimerSetting(ProcessContext cx, Process6 process,
+                                                             Activity.ReceiveEvent.TimerValue value) {
+        return switch (value) {
+            case Activity.ReceiveEvent.TimerValue.Literal literal -> new TimerSetting.Literal(literal.value());
+            case Activity.ReceiveEvent.TimerValue.ProcessProperty property -> process.variables().stream()
+                    .filter(variable -> variable instanceof Variable.PropertyVariable variableProperty
+                            && variableProperty.name().equals(property.propertyName()))
+                    .map(variable -> switch ((Variable.PropertyVariable) variable) {
+                        case Variable.PropertyVariable.SimpleProperty simple -> (TimerSetting)
+                                new TimerSetting.Configurable(
+                                        cx.projectContext.getOrAddConfigurableVariable(simple.source(), STRING));
+                        case Variable.PropertyVariable.PropertyReference reference ->
+                                new TimerSetting.Literal(reference.literal());
+                    })
+                    .findFirst()
+                    .orElseThrow(() -> new UnresolvedTimerException("property %s is not a property of process %s"
+                            .formatted(property.propertyName(), process.name())));
+        };
+    }
+
+    private sealed interface TimerSetting {
+
+        record Literal(String value) implements TimerSetting {
+
+        }
+
+        record Configurable(String name) implements TimerSetting {
+
+        }
+    }
+
+    private static final class UnresolvedTimerException extends RuntimeException {
+
+        UnresolvedTimerException(String message) {
+            super(message);
+        }
+    }
+
+    private static boolean readsTimerOutput(Activity.ReceiveEvent receiveEvent) {
+        return receiveEvent.variable()
+                .map(variable -> Pattern.compile("\\$" + Pattern.quote(variable) + "\\b")
+                        .matcher(ConversionUtils.elementToString(
+                                receiveEvent.element().getOwnerDocument().getDocumentElement()))
+                        .find())
+                .orElse(false);
     }
 
     private static List<BallerinaModel.Function> generateControlFlowFunctions(ProcessContext cx, Process6 process) {
@@ -387,7 +562,12 @@ public class ProcessConverter {
                                 "generateExplicitTransitionBlockScopeFunction"))
                 .map(data -> tryGenerateFunction(data.fn, cx, group, data.functionName))
                 .flatMap(Optional::stream);
-        return Stream.concat(functions, childFunctions);
+        Stream<BallerinaModel.Function> transitionPredicates = group.transitions().stream()
+                .map(ExplicitTransitionGroup.Transition::condition)
+                .filter(ExplicitTransitionGroup.Transition.Condition.XPath.class::isInstance)
+                .map(condition -> ActivityConverter.convertTransitionPredicate(cx,
+                        (ExplicitTransitionGroup.Transition.Condition.XPath) condition));
+        return Stream.of(functions, transitionPredicates, childFunctions).flatMap(Function.identity());
     }
 
 private static Optional<BallerinaModel.Function> tryGenerateFunction(
@@ -410,25 +590,13 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
 
     private static void addTransitionPredicates(ProcessContext cx, Activity.ActivityWithSources activity,
             List<BallerinaModel.Function> accum) {
+        // "otherwise" and error links need no function: ActivityFlowGenerator derives them from the sibling flags
+        // and the trapped result.
         try {
-            Expression prev = null;
-            VariableReference value = new VariableReference("input");
             for (Activity.Source source : activity.sources()) {
-                var predicate = source.condition();
-                if (predicate.isEmpty()) {
-                    continue;
-                }
-                switch (predicate.get()) {
-                    case XPath xPath -> {
-                        Expression expr = ConversionUtils.xPath(cx, value, new VariableReference("cx"), xPath);
-                        prev = expr;
-                        accum.add(getTransitionPredicateFn(cx, xPath, expr));
-                    }
-                    case Activity.Source.Predicate.Else anElse -> {
-                        assert prev != null : "Should not be the first predicate";
-                        accum.add(getTransitionPredicateFn(cx, anElse,
-                                new Expression.Not(prev)));
-                    }
+                if (source.condition().orElse(null) instanceof XPath xPath && cx.isFirstPredicateFunctionUse(xPath)) {
+                    accum.add(getTransitionPredicateFn(cx, xPath, ConversionUtils.xPathBoolean(cx,
+                            new VariableReference("input"), new VariableReference("cx"), xPath)));
                 }
             }
         } catch (Exception e) {
@@ -440,8 +608,8 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
             Activity.Source.Predicate predicate,
             Expression expr) {
         return new BallerinaModel.Function(cx.predicateFunction(predicate),
-                List.of(new Parameter("input", XML), new Parameter("cx", new TypeDesc.MapTypeDesc(XML))),
-                BOOLEAN, List.of(new Return<>(expr)));
+                List.of(new Parameter("input", XML), new Parameter("cx", cx.contextType())),
+                UnionTypeDesc.of(BOOLEAN, ERROR), List.of(new Return<>(expr)));
     }
 
     static @NotNull TypeConversionResult convertTypes(ProcessContext cx, Process6 process) {
@@ -457,25 +625,31 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
 
     @NotNull
     static BallerinaModel.Function createMainFunction(ProcessContext cx, Process5 process) {
+        return new BallerinaModel.Function(Optional.of("public"), "main", List.of(),
+                Optional.of(ConversionUtils.processFunctionType(cx).returnType()),
+                new BallerinaModel.BlockFunctionBody(startProcess(cx, "{}")));
+    }
+
+    private static @NotNull List<Statement> startProcess(ProcessContext cx, String initVariables) {
         List<Statement> body = new ArrayList<>();
         VarDeclStatment jobSharedVariables =
-                new VarDeclStatment(new TypeDesc.MapTypeDesc(common.ConversionUtils.typeFrom("SharedVariableContext")),
+                new VarDeclStatment(new TypeDesc.MapTypeDesc(
+                        new TypeDesc.TypeReference(cx.projectContext.sharedVariableContextTypeName())),
                         "jobSharedVariables", exprFrom("{}"));
         body.add(jobSharedVariables);
         body.addAll(initJobSharedVariables(cx.projectContext, jobSharedVariables.ref()));
         VarDeclStatment paramXmlDecl = new VarDeclStatment(new TypeDesc.MapTypeDesc(XML), "paramXML",
-                exprFrom("{}"));
+                exprFrom(initVariables));
         body.add(paramXmlDecl);
 
-        BallerinaModel.TypeDesc.FunctionTypeDesc processFnType = ConversionUtils.processFunctionType(cx);
-        VarDeclStatment contextDecl = new VarDeclStatment(cx.contextType(), processFnType.parameters().get(0).name(),
+        VarDeclStatment contextDecl = new VarDeclStatment(cx.contextType(),
+                ConversionUtils.processFunctionType(cx).parameters().get(0).name(),
                 new FunctionCall(cx.getInitContextFn(), List.of(paramXmlDecl.ref(), jobSharedVariables.ref())));
         body.add(contextDecl);
 
         body.add(new Statement.CallStatement(
-                new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref()))));
-        return new BallerinaModel.Function(Optional.of("public"), "main", List.of(), Optional.empty(),
-                new BallerinaModel.BlockFunctionBody(body));
+                new Check(new FunctionCall(cx.getProcessStartFunction().name(), List.of(contextDecl.ref())))));
+        return body;
     }
 
     record TypeConversionResult(Collection<BallerinaModel.Service> service, Optional<BallerinaModel.Function> mainFn) {
@@ -497,8 +671,11 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
 
         AnalysisResult.ControlFlowFunctions controlFn =
                 cx.getAnalysisResult().getControlFlowFunctions(process.transitionGroup());
-        String scopeFn = controlFn.scopeFn();
-        List<Statement> body = List.of(new Return<>(new FunctionCall(scopeFn, List.of(parameters.getFirst().ref()))));
+        FunctionCall runScope = new FunctionCall(controlFn.scopeFn(), List.of(parameters.getFirst().ref()));
+        List<Statement> body = process.transitionGroup().returnBindings()
+                .map(returnBindings -> Stream.concat(Stream.of(new Statement.CallStatement(new Check(runScope))),
+                        ActivityConverter.convertReturnBindings(cx, returnBindings).stream()).toList())
+                .orElseGet(() -> List.of(new Return<>(runScope)));
         Optional<String> visibility = cx.isShared(process) ? Optional.of("public") : Optional.empty();
         return new BallerinaModel.Function(visibility, cx.getProcessStartFunction().name(), parameters,
                 Optional.of(scopeFnType.returnType()), new BallerinaModel.BlockFunctionBody(body));
@@ -508,16 +685,38 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
     private static BallerinaModel.Function generateExplicitTransitionBlockActivityFunction(
             ProcessContext cx, ExplicitTransitionGroup group) {
         AnalysisResult analysisResult = cx.getAnalysisResult();
-        List<Activity> activities = analysisResult.sortedActivities(group).toList();
+        List<Activity> activities = withoutMisplacedRethrows(cx, sortedActivitiesOrEmpty(cx, analysisResult, group));
         String activityRunnerFunction = analysisResult.getControlFlowFunctions(group).activityRunner();
         TypeDesc.FunctionTypeDesc activityFnType = ConversionUtils.activityFnType(cx);
         List<Parameter> parameters = activityFnType.parameters();
         assert parameters.size() == 1 : "Activity function type should have exactly one parameter";
 
-        return generateActivityFlowFunctionInner(cx, activities, activityRunnerFunction,
-                activityFnType.returnType(), Check::new, parameters);
+        return new BallerinaModel.Function(activityRunnerFunction, parameters, activityFnType.returnType(),
+                ActivityFlowGenerator.generate(cx, group, activities, Check::new));
     }
 
+    private static @NotNull List<Activity> withoutMisplacedRethrows(ProcessContext cx, List<Activity> activities) {
+        activities.stream()
+                .filter(ExplicitTransitionGroup.InlineActivity.Rethrow.class::isInstance)
+                .forEach(rethrow -> cx.log(LoggingUtils.Level.SEVERE, "Rethrow activity \""
+                        + ((ExplicitTransitionGroup.InlineActivity.Rethrow) rethrow).name()
+                        + "\" is not reachable from a catch, so there is no error to rethrow. Skipping it."));
+        return activities.stream()
+                .filter(activity -> !(activity instanceof ExplicitTransitionGroup.InlineActivity.Rethrow))
+                .toList();
+    }
+
+    private static List<Activity> sortedActivitiesOrEmpty(ProcessContext cx, AnalysisResult analysisResult,
+            ExplicitTransitionGroup group) {
+        try {
+            return analysisResult.sortedActivities(group).toList();
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            cx.log(LoggingUtils.Level.SEVERE, "Unable to order activities for process \""
+                    + cx.getProcessStartFunction().name() + "\": " + e.getMessage()
+                    + ". Generating an empty activity runner for this process.");
+            return List.of();
+        }
+    }
 
     private static BallerinaModel.Function generateExplicitTransitionBlockScopeFunction(
             ProcessContext cx, ExplicitTransitionGroup group) {
@@ -536,16 +735,29 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
             return defaultErrorHandlerFunction(cx, errorHandlerFunction);
         }
         TypeDesc.FunctionTypeDesc errorFlowFnType = ConversionUtils.errorFlowFnType(cx);
-        return generateActivityFlowFunctionInner(cx, activities, errorHandlerFunction,
-                errorFlowFnType.returnType(), CheckPanic::new, errorFlowFnType.parameters());
+        if (activities.stream().anyMatch(ExplicitTransitionGroup.InlineActivity.Rethrow.class::isInstance)
+                && group.activities().stream()
+                        .filter(ExplicitTransitionGroup.InlineActivity.ErrorHandlerInlineActivity.class::isInstance)
+                        .count() > 1) {
+            cx.log(LoggingUtils.Level.WARN, "Error handler \"" + errorHandlerFunction
+                    + "\" merges several catches, so its rethrow applies to faults from all of them.");
+        }
+        List<Statement> body = ActivityFlowGenerator.generateErrorFlow(cx, group, activities,
+                errorFlowFnType.parameters().getFirst().ref());
+        return new BallerinaModel.Function(errorHandlerFunction, errorFlowFnType.parameters(),
+                errorFlowFnType.returnType(), body);
     }
 
     private static BallerinaModel.@NotNull Function defaultErrorHandlerFunction(ProcessContext cx,
                                                                                 String errorHandlerFunction) {
         TypeDesc.FunctionTypeDesc errorFlowFnType = ConversionUtils.errorFlowFnType(cx);
         List<Parameter> parameters = errorFlowFnType.parameters();
-        List<Statement> body = List.of(stmtFrom(new Panic(new VariableReference("err")) + ";\n"));
+        List<Statement> body = List.of(returnCaughtError());
         return new BallerinaModel.Function(errorHandlerFunction, parameters, errorFlowFnType.returnType(), body);
+    }
+
+    private static @NotNull Statement returnCaughtError() {
+        return new Return<>(new VariableReference("err"));
     }
 
     private static BallerinaModel.Function generateStartFunction(ProcessContext cx) {
@@ -562,10 +774,13 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
                     case Process6 process6 -> cx.getAnalysisResult().getControlFlowFunctions(
                             process6.scope());
                 };
-        body.add(new Statement.CallStatement(new FunctionCall(controlFlowFunctions.scopeFn(), List.of(params))));
+        body.add(new Return<>(new FunctionCall(controlFlowFunctions.scopeFn(), List.of(params))));
 
-        return new BallerinaModel.Function(startFuncData.name(),
-                List.of(new Parameter(params.varName(), cx.contextType())), NIL, body);
+        return new BallerinaModel.Function(cx.isShared(process) ? Optional.of("public") : Optional.empty(),
+                startFuncData.name(),
+                List.of(new Parameter(params.varName(), cx.contextType())),
+                Optional.of(ConversionUtils.scopeFnType(cx).returnType()),
+                new BallerinaModel.BlockFunctionBody(body));
     }
 
     private static BallerinaModel.Function generateProcessFunction(ProcessContext cx, Process6 process) {
@@ -634,7 +849,7 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
                 new Statement.IfElseStatement(
                         new TypeCheckExpression(result.ref(), ERROR),
                         List.of(new Statement.CallStatement(
-                                new FunctionCall(errorHandlerFn, List.of(result.ref(), context)))),
+                                new Check(new FunctionCall(errorHandlerFn, List.of(result.ref(), context))))),
                         List.of(), List.of()));
     }
 
@@ -645,7 +860,7 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
 
     private static BallerinaModel.Function generateActivityFlowFunction(ProcessContext cx, Scope scope) {
         AnalysisResult analysisResult = cx.getAnalysisResult();
-        List<Activity> activities = analysisResult.sortedActivities(scope).toList();
+        List<Activity> activities = withoutMisplacedRethrows(cx, analysisResult.sortedActivities(scope).toList());
         String activityRunnerFunction = analysisResult.getControlFlowFunctions(scope).activityRunner();
         TypeDesc.FunctionTypeDesc activityFnType = ConversionUtils.activityFnType(cx);
         List<Parameter> parameters = activityFnType.parameters();
@@ -658,9 +873,8 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
     private static BallerinaModel.@NotNull Function generateActivityFlowFunctionInner(
             ProcessContext cx, List<Activity> activities, String functionName, TypeDesc returnType,
             Function<FunctionCall, Expression> callHandler, List<Parameter> parameters) {
-        List<Statement> body = new ArrayList<>();
-        generateActivityFlowFunctionInner(cx, activities, callHandler, body, new VariableReference("input"));
-        return new BallerinaModel.Function(functionName, parameters, returnType, body);
+        return new BallerinaModel.Function(functionName, parameters, returnType,
+                ActivityFlowGenerator.generate(cx, activities, callHandler));
     }
 
     private static BallerinaModel.Function generateErrorFlowFunction(ProcessContext cx, Process6 process) {
@@ -673,86 +887,52 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
         AnalysisResult analysisResult = cx.getAnalysisResult();
         Collection<Scope.FaultHandler> faultHandlers = scope.faultHandlers();
         List<Statement> body = new ArrayList<>();
-        int resultCount = 0;
-        if (faultHandlers.isEmpty()) {
-            body.add(stmtFrom(new Panic(new VariableReference("err")) + ";\n"));
-        } else {
-            VariableReference finalResult = null;
-            for (Scope.FaultHandler each : faultHandlers) {
-                AnalysisResult.ActivityData data = analysisResult.from(each);
-                VarDeclStatment result = new VarDeclStatment(XML, "result" + (resultCount++),
-                        new CheckPanic(
-                                new FunctionCall(data.functionName(), List.of(new VariableReference(context.name())))));
-                body.add(result);
-                finalResult = result.ref();
+        // Typed catches must be tried before catchAll regardless of source document order, since only
+        // one handler may fire per fault and catchAll is only ever a fallback.
+        List<Scope.FaultHandler> orderedFaultHandlers = faultHandlers.stream()
+                .sorted(Comparator.comparingInt(handler -> handler instanceof Scope.Flow.Activity.Catch ? 0 : 1))
+                .toList();
+        boolean lastHandlerAlwaysReturns = false;
+        for (Scope.FaultHandler each : orderedFaultHandlers) {
+            AnalysisResult.ActivityData data = analysisResult.from(each);
+            Statement invokeHandler = new Statement.CallStatement(new Check(
+                    new FunctionCall(data.functionName(), List.of(new VariableReference(context.name())))));
+            if (each instanceof Scope.Flow.Activity.Catch catchHandler) {
+                // Only the first matching typed catch runs for a given fault; catchAll (below) is the
+                // fallback reached only when no preceding catch matched.
+                List<Statement> matchedBody = new ArrayList<>();
+                catchHandler.faultVariable().ifPresent(faultVariable -> {
+                    // A payload that isn't xml must not replace the fault being handled, and must not leave a
+                    // previous fault's payload in the variable, so the handler runs with an empty payload instead.
+                    VarDeclStatment payload = new VarDeclStatment(UnionTypeDesc.of(XML, ERROR), "payload",
+                            exprFrom("err.detail()[\"payload\"].ensureType()"));
+                    matchedBody.add(payload);
+                    matchedBody.add(new Statement.CallStatement(new FunctionCall(cx.getAddToContextFn(),
+                            List.of(new VariableReference(context.name()), new StringConstant(faultVariable),
+                                    exprFrom("%1$s is xml ? %1$s : xml ``".formatted(payload.varName()))))));
+                });
+                matchedBody.add(invokeHandler);
+                matchedBody.add(new Return<Expression>());
+                body.add(Statement.IfElseStatement.ifStatement(
+                        exprFrom("err.detail()[\"faultName\"] == \""
+                                + ConversionUtils.escapeString(catchHandler.faultName()) + "\""),
+                        matchedBody));
+                lastHandlerAlwaysReturns = false;
+            } else {
+                body.add(invokeHandler);
+                body.add(new Return<Expression>());
+                lastHandlerAlwaysReturns = true;
             }
-            body.add(new Return<>(finalResult));
+        }
+        // Reachable only when no fault handler unconditionally handles every fault (i.e. no trailing
+        // catchAll): rethrow to the enclosing scope rather than silently swallowing a fault nothing matched.
+        if (!lastHandlerAlwaysReturns) {
+            body.add(returnCaughtError());
         }
         String errorHandlerFunction = analysisResult.getControlFlowFunctions(scope).errorHandler();
         TypeDesc.FunctionTypeDesc errorFlowFnType = ConversionUtils.errorFlowFnType(cx);
         return new BallerinaModel.Function(errorHandlerFunction,
                 errorFlowFnType.parameters(), errorFlowFnType.returnType(), body);
-    }
-
-    private static void generateActivityFlowFunctionInner(
-            ProcessContext cx, List<Activity> activities, Function<FunctionCall, Expression> callHandler,
-            List<Statement> body, VariableReference input) {
-        VariableReference context = new VariableReference("cx");
-        Map<Activity, VariableReference> activityResult = new HashMap<>();
-        for (Activity activity : activities) {
-            generateActivityFunctionCall(cx, activityResult, activity, callHandler, body, input, context);
-        }
-    }
-
-    private static void generateActivityFunctionCall(
-            ProcessContext cx, Map<Activity, VariableReference> activityResults, Activity activity,
-            Function<FunctionCall, Expression> callHandler, List<Statement> body, VariableReference input,
-            VariableReference context) {
-        AnalysisResult analysisResult = cx.getAnalysisResult();
-        record TransitionFunctionData(VariableReference inputVar, String functionName) {
-
-        }
-        List<FunctionCall> predicates = analysisResult.transitionConditions(activity)
-                .map(data -> new TransitionFunctionData(activityResults.get(data.activity()),
-                        cx.predicateFunction(data.predicate())))
-                .map(data -> new FunctionCall(data.functionName, List.of(data.inputVar, context)))
-                .toList();
-
-        if (predicates.isEmpty()) {
-            body.add(new Statement.CallStatement(callHandler.apply(
-                    activityFunctionCall(activity, context, analysisResult))));
-            return;
-        }
-
-        Expression cond = predicates.getFirst();
-        for (int i = 1; i < predicates.size(); i++) {
-            cond = new BinaryLogical(cond, predicates.get(i), BinaryLogical.Operator.OR);
-        }
-        Statement.IfElseStatement ifElse = new Statement.IfElseStatement(cond,
-                List.of(new Statement.CallStatement(new Check(
-                        activityFunctionCall(activity, context, analysisResult)))),
-                List.of(), List.of());
-        body.add(ifElse);
-    }
-
-    private static @NotNull FunctionCall activityFunctionCall(Activity activity, VariableReference context,
-            AnalysisResult analysisResult) {
-        return new FunctionCall(analysisResult.from(activity).functionName(), List.of(context));
-    }
-
-    private static ActivityConverter.XsltTransformResult xsltTransform(ProcessContext cx,
-                                                                       VariableReference inputVariable,
-                                                                       Activity.Expression.XSLT xslt) {
-        cx.addLibraryImport(Library.XSLT);
-        String xsltContent = xslt.expression();
-
-        // Detect non-standard functions (Tibco-specific functions)
-        List<String> nonStandardFunctions = ActivityConverter.detectNonStandardFunctions(xsltContent);
-
-        Expression expression = new CheckPanic(new FunctionCall(ActivityConverter.XSLTConstants.XSLT_TRANSFORM_FUNCTION,
-                List.of(inputVariable, new XMLTemplate(xsltContent))));
-
-        return new ActivityConverter.XsltTransformResult(expression, nonStandardFunctions);
     }
 
     private static List<Statement> initJobSharedVariables(ProjectContext projectContext,
@@ -774,7 +954,7 @@ private static Optional<BallerinaModel.Function> tryGenerateFunction(
                     "{ getter: " + getterFunction + ", setter: " + setterFunction + " }");
 
             VarDeclStatment contextDecl = new VarDeclStatment(
-                    new BallerinaModel.TypeDesc.BallerinaType("SharedVariableContext"),
+                    new BallerinaModel.TypeDesc.TypeReference(projectContext.sharedVariableContextTypeName()),
                     contextVarName, contextExpr);
             statements.add(contextDecl);
 

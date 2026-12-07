@@ -24,10 +24,17 @@ import mule.common.DWConstructBase;
 import mule.common.MigrationMetrics;
 import mule.common.MuleXMLNavigator;
 import mule.common.MultiRootContext;
+import mule.common.apispec.ApiContractChecker;
+import mule.common.apispec.ApiKitFlowName;
+import mule.common.apispec.ApiSpec;
+import mule.common.apispec.ApiSpecLoader;
+import mule.common.apispec.ApiSpecResult;
+import mule.common.apispec.ApiTypeGenerator;
 import mule.v4.dataweave.converter.DWConstruct;
 import mule.v4.model.MuleModel;
 import mule.v4.model.MuleModel.AnypointMqConfig;
 import mule.v4.model.MuleModel.ApiKitConfig;
+import mule.v4.model.MuleModel.ApiKitRouter;
 import mule.v4.model.MuleModel.DbConfig;
 import mule.v4.model.MuleModel.HttpListener;
 import mule.v4.model.MuleModel.PubSubConfig;
@@ -35,18 +42,23 @@ import mule.v4.model.ParseResult;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -67,9 +79,12 @@ import static mule.v4.reader.MuleConfigReader.readMuleConfigFromRoot;
  * Context class to hold the state of the conversion process.
  */
 public class Context extends ContextBase {
+    // DataWeave reads the event's correlation ID as a bare correlationId, unlike vars.correlationId or a quoted key
+    private static final Pattern CORRELATION_ID_READ = Pattern.compile("(?<![\\w.'\"])correlationId(?![\\w'\"])");
     public final ProjectContext projectCtx = new ProjectContext();
     public FileContext currentFileCtx;
     private final boolean isStandaloneBalFile;
+    public final boolean checkResponses;
     public final MigrationMetrics<DWConstruct> migrationMetrics = new MigrationMetrics<>();
     private final Map<File, ParseResult> parseResults = new HashMap<>();
     private final Map<File, FileContext> fileContexts = new HashMap<>();
@@ -80,23 +95,35 @@ public class Context extends ContextBase {
     public Map<JMSMessageProducerLookupKey, BallerinaModel.Expression.VariableReference> messageProducers =
             new HashMap<>();
     public boolean inServiceGen = false;
+    public AttributesOrigin attributesOrigin = AttributesOrigin.UNKNOWN;
 
     public Context(List<File> xmlFiles, List<File> yamlFiles, Path muleAppDir, MuleVersion muleVersion,
                    List<File> propertyFiles, String sourceName, boolean dryRun, boolean keepStructure,
                    mule.common.MuleLogger logger, mule.common.ProjectMigrationResult result,
                    mule.common.MultiRootContext multiRootContext) {
-        super(xmlFiles, yamlFiles, muleAppDir, muleVersion, propertyFiles, sourceName, dryRun, keepStructure,
-                logger, result, multiRootContext);
-        isStandaloneBalFile = muleAppDir == null;
+        this(xmlFiles, yamlFiles, muleAppDir, muleVersion, propertyFiles, sourceName, dryRun, keepStructure, false,
+                logger, result, multiRootContext, Collections.emptyList());
     }
 
     public Context(List<File> xmlFiles, List<File> yamlFiles, Path muleAppDir, MuleVersion muleVersion,
                    List<File> propertyFiles, String sourceName, boolean dryRun, boolean keepStructure,
                    mule.common.MuleLogger logger, mule.common.ProjectMigrationResult result,
                    mule.common.MultiRootContext multiRootContext, List<File> munitXmlFiles) {
+        this(xmlFiles, yamlFiles, muleAppDir, muleVersion, propertyFiles, sourceName, dryRun, keepStructure, false,
+                logger, result, multiRootContext, munitXmlFiles);
+    }
+
+    /**
+     * @param checkResponses whether APIkit resources check their responses against the API spec
+     */
+    public Context(List<File> xmlFiles, List<File> yamlFiles, Path muleAppDir, MuleVersion muleVersion,
+                   List<File> propertyFiles, String sourceName, boolean dryRun, boolean keepStructure,
+                   boolean checkResponses, mule.common.MuleLogger logger, mule.common.ProjectMigrationResult result,
+                   mule.common.MultiRootContext multiRootContext, List<File> munitXmlFiles) {
         super(xmlFiles, yamlFiles, muleAppDir, muleVersion, propertyFiles, sourceName, dryRun, keepStructure,
                 logger, result, multiRootContext, munitXmlFiles);
         isStandaloneBalFile = muleAppDir == null;
+        this.checkResponses = checkResponses;
     }
 
     public Context(List<File> xmlFiles, List<File> yamlFiles, mule.common.MuleLogger logger) {
@@ -124,6 +151,7 @@ public class Context extends ContextBase {
             File munitFile = entry.getKey();
             mule.common.MUnitModel.TestSuite testSuite = entry.getValue();
             currentFileCtx = this.fileContexts.get(munitFile);
+            attributesOrigin = AttributesOrigin.UNKNOWN;
 
             String balFileName = munitFile.getName().replace(".xml", "");
             balFileName = "tests/" + balFileName + ".bal";
@@ -136,6 +164,14 @@ public class Context extends ContextBase {
             }
         }
         return testDocs;
+    }
+
+    /**
+     * @return the tests that check the APIkit services against their specs, when a spec was read
+     */
+    public Optional<BallerinaModel.TextDocument> apiSpecTestDocument() {
+        return ApiSpecTestGenerator.generate(projectCtx.apiSpecs, projectCtx.apiTypeGenerators,
+                projectCtx.apiKitServiceAddresses);
     }
 
     public boolean hasMUnitFiles() {
@@ -170,6 +206,109 @@ public class Context extends ContextBase {
                 logger.logSevere("Error while parsing %s".formatted(xmlFile));
             }
         }
+        loadApiSpecs();
+        checkApiContracts();
+        createApiTypeGenerators();
+        // The HTTP sources set the ID, and they are converted before the flows of other files that read it
+        if (!projectCtx.usesCorrelationId) {
+            projectCtx.usesCorrelationId = readsCorrelationId();
+        }
+    }
+
+    // The converter reads DataWeave from the XML files and from the .dwl files of the resources directory
+    private boolean readsCorrelationId() {
+        List<Path> files = new ArrayList<>(xmlFiles.stream().map(File::toPath).toList());
+        getMuleResourcesDir().filter(Files::isDirectory).ifPresent(resourcesDir -> {
+            try (Stream<Path> paths = Files.walk(resourcesDir)) {
+                paths.filter(path -> path.toString().endsWith(".dwl")).forEach(files::add);
+            } catch (IOException e) {
+                logger.logWarn("Failed to list the DataWeave files in %s".formatted(resourcesDir));
+            }
+        });
+        return files.stream().anyMatch(file -> {
+            try {
+                return CORRELATION_ID_READ.matcher(Files.readString(file)).find();
+            } catch (IOException e) {
+                logger.logWarn("Failed to read %s".formatted(file));
+                return false;
+            }
+        });
+    }
+
+    private Map<String, String> apiRefsByApiKitConfig() {
+        Map<String, String> apiRefsByConfig = new LinkedHashMap<>();
+        projectCtx.apiKitConfigMaps.forEach(configs -> configs.values()
+                .forEach(config -> apiRefsByConfig.put(config.name(), config.api())));
+        return apiRefsByConfig;
+    }
+
+    private void loadApiSpecs() {
+        Map<String, String> apiRefsByConfig = apiRefsByApiKitConfig();
+        if (apiRefsByConfig.isEmpty()) {
+            return;
+        }
+        Optional<Path> projectRoot = getMuleProjectRoot();
+        if (projectRoot.isEmpty()) {
+            apiRefsByConfig.keySet().forEach(configName -> projectCtx.apiSpecs.put(configName, new ApiSpecResult
+                    .Unavailable("API specs are only looked up when migrating a project directory")));
+        } else {
+            projectCtx.apiSpecs.putAll(ApiSpecLoader.load(projectRoot.get(), apiRefsByConfig));
+        }
+        projectCtx.apiSpecs.forEach((configName, result) -> {
+            switch (result) {
+                case ApiSpecResult.Loaded loaded -> logger.logInfo(
+                        "Read API spec %s for apikit:config '%s': %d operations".formatted(
+                                loaded.specFile().getFileName(), configName, loaded.spec().operations().size()));
+                case ApiSpecResult.Unavailable unavailable -> logger.logWarn(
+                        "No API spec for apikit:config '%s', so its routes come from flow names: %s"
+                                .formatted(configName, unavailable.reason()));
+            }
+        });
+    }
+
+    private void createApiTypeGenerators() {
+        Set<String> usedNames = new HashSet<>(Set.of(Constants.CONTEXT_RECORD_TYPE, Constants.VARS_TYPE,
+                Constants.ATTRIBUTES_TYPE));
+        projectCtx.typeDefMaps.forEach(typeDefs -> usedNames.addAll(typeDefs.keySet()));
+        Map<ApiSpec, ApiTypeGenerator> generatorsBySpec = new IdentityHashMap<>();
+        projectCtx.apiSpecs.forEach((configName, result) -> {
+            if (result instanceof ApiSpecResult.Loaded loaded) {
+                projectCtx.apiTypeGenerators.put(configName, generatorsBySpec.computeIfAbsent(loaded.spec(),
+                        spec -> new ApiTypeGenerator(spec, usedNames)));
+            }
+        });
+    }
+
+    private void checkApiContracts() {
+        Map<String, String> routerFlowsByConfig = new HashMap<>();
+        xmlFiles.stream()
+                .map(parseResults::get)
+                .filter(parseResult -> parseResult != null && parseResult.flows() != null)
+                .flatMap(parseResult -> parseResult.flows().stream())
+                .forEach(flow -> {
+                    ApiKitFlowName.parse(flow.name()).ifPresent(flowName -> projectCtx.apiKitFlows
+                            .computeIfAbsent(flowName.configName(), configName -> new ArrayList<>()).add(flowName));
+                    flow.flowBlocks().stream()
+                            .filter(ApiKitRouter.class::isInstance)
+                            .forEach(router -> routerFlowsByConfig.put(((ApiKitRouter) router).configRef(),
+                                    flow.name()));
+                });
+        apiRefsByApiKitConfig().forEach((configName, apiRef) -> migrationMetrics.apiContractChecks.add(
+                ApiContractChecker.check(configName, apiRef, projectCtx.apiSpecs.get(configName),
+                        projectCtx.apiKitFlows.getOrDefault(configName, List.of()),
+                        Optional.ofNullable(routerFlowsByConfig.get(configName)).flatMap(this::autodiscoveryApiId))));
+    }
+
+    /**
+     * @param flowName name of a flow
+     * @return API Manager id of the API the flow serves, when an autodiscovery registers it; a property placeholder
+     *         is resolved where the project defines the property
+     */
+    public Optional<String> autodiscoveryApiId(String flowName) {
+        return projectCtx.apiAutodiscoveries.stream()
+                .filter(autodiscovery -> autodiscovery.flowRef().equals(flowName))
+                .map(autodiscovery -> resolveProjectProperty(autodiscovery.apiId()).orElse(autodiscovery.apiId()))
+                .findFirst();
     }
 
     @Override
@@ -231,6 +370,12 @@ public class Context extends ContextBase {
             // TODO: at the moment only http provides 'attributes'
             contextImports.add(new Import("ballerina", "http"));
         }
+        if (projectCtx.apiTypeGenerators.values().stream().anyMatch(ApiTypeGenerator::usesConstraints)) {
+            contextImports.add(new Import("ballerina", "constraint"));
+        }
+        if (projectCtx.usesCorrelationId) {
+            contextImports.add(new Import(Constants.ORG_BALLERINA, Constants.MODULE_UUID));
+        }
         return contextImports;
     }
 
@@ -247,6 +392,7 @@ public class Context extends ContextBase {
         this.initFunctionBody.clear();
         this.serviceFields.clear();
         this.inServiceGen = false;
+        this.attributesOrigin = AttributesOrigin.UNKNOWN;
         this.messageProducers.clear();
     }
 
@@ -275,6 +421,7 @@ public class Context extends ContextBase {
         public final Counters counters = new Counters();
 
         public final LinkedHashMap<String, String> vars = new LinkedHashMap<>();
+        private final Set<String> readOnlyVars = new HashSet<>();
         public final LinkedHashMap<String, String> attributes = new LinkedHashMap<>();
         public final HashMap<String, String> vmQueueNameToBalFuncMap = new LinkedHashMap<>();
         public final Map<String, BallerinaModel.Expression.VariableReference> jmsConnectionConfig = new HashMap<>();
@@ -284,6 +431,33 @@ public class Context extends ContextBase {
 
         // Shared mule configs
         List<HashMap<String, ApiKitConfig>> apiKitConfigMaps = new ArrayList<>();
+        // Specs referenced by the configs in apiKitConfigMaps, keyed by apikit:config name
+        public final Map<String, ApiSpecResult> apiSpecs = new LinkedHashMap<>();
+        // Generators of the spec types used by converted code, keyed by apikit:config name; configs that share a
+        // spec file share its generator
+        public final Map<String, ApiTypeGenerator> apiTypeGenerators = new LinkedHashMap<>();
+        // http:response of the listener of each APIkit router, keyed by apikit:config name; the router's
+        // implementation flows apply it, since only they see the variables their flow set
+        public final Map<String, MuleModel.HttpResponse> apiKitRouterResponses = new HashMap<>();
+        // Ballerina path prefix of the APIkit resources of each router, from its listener path, keyed by
+        // apikit:config name; absent when the listener path is not a fixed path
+        public final Map<String, String> apiKitResourcePrefixes = new HashMap<>();
+        // How the API spec tests reach the service of each APIkit router, keyed by apikit:config name
+        public final Map<String, ApiSpecTestGenerator.ServiceAddress> apiKitServiceAddresses = new LinkedHashMap<>();
+        // APIkit flows of all files, keyed by the apikit:config name in their flow names
+        public final Map<String, List<ApiKitFlowName>> apiKitFlows = new LinkedHashMap<>();
+        // Autodiscoveries of all files, since one usually sits in a global file apart from the flow it names
+        public final List<MuleModel.ApiAutodiscovery> apiAutodiscoveries = new ArrayList<>();
+        // defaultResponseTimeout of the <configuration> element, which applies to the requests of all files
+        public Optional<String> defaultResponseTimeout = Optional.empty();
+        // Configurable holding the working directory of each file:config, keyed by config name; distinct config names
+        // can normalize to the same configurable name, so each config gets its own
+        public final Map<String, String> fileWorkingDirConfigNames = new HashMap<>();
+        // Whether the converted code reads or sends the event's correlation ID; known before any code is converted
+        public boolean usesCorrelationId = false;
+        // Whether the converted code reads the whole vars container, which needs the Context vars field even when no
+        // named variable is declared
+        public boolean readsVarsContainer = false;
         List<HashMap<String, HTTPListenerConfig>> httpListenerConfigMaps = new ArrayList<>();
         List<HashMap<String, HTTPRequestConfig>> httpRequestConfigMaps = new ArrayList<>();
         List<HashMap<String, DbConfig>> dbConfigMaps = new ArrayList<>();
@@ -295,6 +469,43 @@ public class Context extends ContextBase {
         public final HashMap<String, ModuleVar> configurableVars = new LinkedHashMap<>();
         List<HashMap<String, ModuleTypeDef>> typeDefMaps = new ArrayList<>();
         List<HashMap<String, BallerinaModel.Function>> functionMaps = new ArrayList<>();
+
+        /**
+         * Declares a Mule variable that the converted code reads. Until some code writes it, the field it gets in the
+         * Vars record is {@code json}, which fits both the contexts that read a value and the field accesses of nested
+         * selectors.
+         *
+         * @param varName Ballerina name of the variable
+         */
+        public void declareVarRead(String varName) {
+            if (vars.putIfAbsent(varName, Constants.READ_ONLY_VAR_TYPE) == null) {
+                readOnlyVars.add(varName);
+            }
+        }
+
+        /**
+         * Declares a Mule variable that the converted code writes, keeping the type of an earlier write, but replacing
+         * the type of a variable so far only read, so that the field type does not depend on the conversion order.
+         *
+         * @param varName Ballerina name of the variable
+         * @param type    Ballerina type of the written value
+         */
+        public void declareVarWrite(String varName, String type) {
+            if (readOnlyVars.remove(varName) || !vars.containsKey(varName)) {
+                vars.put(varName, type);
+            }
+        }
+
+        /**
+         * Declares a Mule variable that the converted code writes, replacing the type of any earlier write.
+         *
+         * @param varName Ballerina name of the variable
+         * @param type    Ballerina type of the written value
+         */
+        public void redeclareVarWrite(String varName, String type) {
+            readOnlyVars.remove(varName);
+            vars.put(varName, type);
+        }
 
         public void addJavaDependency(MuleToBalConverter.JavaDependencies dependencies) {
             javaDependencies.add(dependencies);
@@ -469,6 +680,7 @@ public class Context extends ContextBase {
         public int foreachIteratorCount = 0;
         public int originalPayloadVarCount = 0;
         public int scatterGatherVarCount = 0;
+        public int logMessageVarCount = 0;
         public int scatterGatherWorkerCount = 0;
         public int workerWaitVarCount = 0;
         public int firstSuccessfulCount = 0;
@@ -486,5 +698,22 @@ public class Context extends ContextBase {
 
     public record JMSMessageProducerLookupKey(String connectionConfig, String destination) {
 
+    }
+
+    /**
+     * What Mule's {@code attributes} holds at the point being converted. It depends on the flow source and on
+     * the operations run before that point, e.g. an {@code http:request} replaces it with the downstream response.
+     */
+    public enum AttributesOrigin {
+        HTTP_LISTENER,
+        // Inbound HTTP flow where only the response is in scope (response and error interceptors)
+        HTTP_LISTENER_RESPONSE,
+        HTTP_REQUEST,
+        ANYPOINT_MQ,
+        PUBSUB,
+        FILE,
+        VM,
+        NONE,
+        UNKNOWN
     }
 }

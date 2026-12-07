@@ -24,6 +24,7 @@ import common.CodeGenerator;
 import common.LoggingUtils;
 import common.ProjectSummary;
 import io.ballerina.compiler.syntax.tree.SyntaxTree;
+import io.ballerina.xsd.core.response.NodeResponse;
 import org.jetbrains.annotations.NotNull;
 import tibco.ConversionContext;
 import tibco.LoggingContext;
@@ -48,7 +49,9 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -74,7 +77,8 @@ public class TibcoConverter {
     public record AnalyzedProject(Set<Process> processes, Set<Schema> types,
                                   ProjectResources resources,
                                   tibco.parser.ProjectContext parserContext,
-                                  Map<Process, tibco.analyzer.AnalysisResult> analysisResults) {
+                                  Map<Process, tibco.analyzer.AnalysisResult> analysisResults,
+                                  Optional<NodeResponse> generatedTypes) {
 
     }
 
@@ -89,6 +93,7 @@ public class TibcoConverter {
     public static @NotNull ParsedProject parseProject(ProjectConversionContext cx, String projectPath) {
         try {
             tibco.parser.ProjectContext pcx = new tibco.parser.ProjectContext(cx, projectPath);
+            cx.setModulePropertyDefaults(TibcoToBalConverter.parseModulePropertyDefaults(cx, projectPath));
             Set<Process> processes = TibcoToBalConverter.parseProcesses(pcx);
             Set<Schema> types = TibcoToBalConverter.parseTypes(pcx);
             ProjectResources resources = TibcoToBalConverter.parseResources(pcx);
@@ -120,12 +125,12 @@ public class TibcoConverter {
                 modelAnalyser.analyseProject(analysisContext, parsed.processes(), parsed.types(), parsed.resources());
         ProjectResources resources = ProjectResources.merge(parsed.resources(), analysisContext.capturedResources());
         return new AnalyzedProject(parsed.processes(), parsed.types(), resources, parsed.parserContext(),
-                analysisResults);
+                analysisResults, analysisContext.generatedTypes());
     }
 
     public static @NotNull GeneratedProject generateCode(ProjectConversionContext cx, AnalyzedProject analyzed) {
         ConversionResult result = ProjectConverter.convertProject(cx, analyzed.analysisResults(), analyzed.processes(),
-                analyzed.types(), analyzed.resources(), analyzed.parserContext());
+                analyzed.types(), analyzed.resources(), analyzed.parserContext(), analyzed.generatedTypes());
         return new GeneratedProject(result);
     }
 
@@ -138,21 +143,31 @@ public class TibcoConverter {
                 new BICodeConverter(BICodeConverter.DEFAULT_IS_CONFIGURABLE_PREDICATE,
                         BICodeConverter.DEFAULT_IS_CONNECTION_PREDICATE,
                         BICodeConverter.DEFAULT_SKIP_CONVERSION_PREDICATE, allProjectImports).convert(result.module());
+        Optional<SyntaxTree> irTypesTree = Optional.empty();
         for (BallerinaModel.TextDocument textDocument : module.textDocuments()) {
             SyntaxTree st = new CodeGenerator(textDocument).generateSyntaxTree();
-            files.put(textDocument.documentName(), st.toSourceCode());
+            if (textDocument.documentName().equals("types.bal")) {
+                irTypesTree = Optional.of(st);
+            } else {
+                files.put(textDocument.documentName(), st.toSourceCode());
+            }
         }
 
-        SyntaxTree typesTree = result.types();
-        if (typesTree != null) {
-            String xsdTypeSource = typesTree.toSourceCode();
-            String typeSource;
-            if (files.containsKey("types.bal")) {
-                typeSource = files.get("types.bal") + "\n" + xsdTypeSource;
-            } else {
-                typeSource = xsdTypeSource;
+        Optional<SyntaxTree> xsdTypesTree = Optional.ofNullable(result.types());
+        Optional<SyntaxTree> combinedTypesTree;
+        if (irTypesTree.isPresent() && xsdTypesTree.isPresent()) {
+            combinedTypesTree = Optional.of(CodeGenerator.merge(irTypesTree.get(), xsdTypesTree.get()));
+        } else if (irTypesTree.isPresent()) {
+            combinedTypesTree = irTypesTree;
+        } else {
+            combinedTypesTree = xsdTypesTree;
+        }
+        if (combinedTypesTree.isPresent()) {
+            SyntaxTree typesTree = combinedTypesTree.get();
+            if (System.getenv("BAL_MIGRATE_SKIP_FORMATTING") == null) {
+                typesTree = CodeGenerator.formatSyntaxTree(typesTree);
             }
-            files.put("types.bal", typeSource);
+            files.put("types.bal", typesTree.toSourceCode());
         }
         files.put("Ballerina.toml", ballerinaToml(cx));
 
@@ -256,17 +271,31 @@ public class TibcoConverter {
             SerializedProject serialized) {
     }
 
+    private static String uniquePackageName(ConversionContext cx, Set<String> usedPackageNames, String packageName) {
+        String uniqueName = packageName;
+        for (int suffix = 2; !usedPackageNames.add(uniqueName); suffix++) {
+            uniqueName = packageName + "_" + suffix;
+        }
+        if (!uniqueName.equals(packageName)) {
+            cx.log(LoggingUtils.Level.WARN, "Project " + packageName + " renamed to package " + uniqueName
+                    + " to avoid a clash with another project");
+        }
+        return uniqueName;
+    }
+
     public static List<MultiRootSerializedProjectInfo> processMultiRootProjects(ConversionContext cx, Path inputPath,
             Optional<String> projectName) {
         // Stage 0: Initialize project info
         List<MultiRootProjectInfo> projectInfoList = new ArrayList<>();
+        Set<String> usedPackageNames = new HashSet<>();
         try {
             Files.list(inputPath)
                     .filter(Files::isDirectory)
+                    .sorted(Comparator.comparing(childDir -> childDir.getFileName().toString()))
                     .forEach(childDir -> {
                         String childName = childDir.getFileName().toString();
-                        String finalProjectName = projectName.orElse(childName);
-                        String escapedProjectName = common.ConversionUtils.escapeIdentifier(finalProjectName);
+                        String escapedProjectName = uniquePackageName(cx, usedPackageNames,
+                                common.ConversionUtils.escapeIdentifier(projectName.orElse(childName)));
                         ProjectConversionContext context = new ProjectConversionContext(cx, escapedProjectName);
 
                         projectInfoList.add(new MultiRootProjectInfo(
@@ -544,10 +573,19 @@ public class TibcoConverter {
 
                 [build-options]
                 observabilityIncluded = true""".formatted(cx.org(), cx.name(), version, distribution));
+        if (!cx.javaDependencies().isEmpty()) {
+            tomlContent.append("\n");
+        }
         for (var each : cx.javaDependencies()) {
             tomlContent.append("\n");
             tomlContent.append(each.dependencyParam);
         }
+        cx.javaClassesByPackage().forEach((packageName, classNames) -> tomlContent.append("""
+
+                # TODO: Package the Java classes called by Java Invoke activities (%s) into this jar.
+                [[platform.java21.dependency]]
+                path = "./libs/%s.jar"
+                """.formatted(String.join(", ", classNames), packageName)));
         return tomlContent.toString();
     }
 

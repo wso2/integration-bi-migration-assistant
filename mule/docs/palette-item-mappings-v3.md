@@ -905,6 +905,33 @@ service / on http_listener {
     }
 }
 
+public function firstSuccessfulRoute0(Context ctx) returns anydata|error {
+    // Route 0
+
+    // set payload
+    string payload0 = "Route 0 completed";
+    ctx.payload = payload0;
+    return ctx.payload;
+}
+
+public function firstSuccessfulRoute1(Context ctx) returns anydata|error {
+    // Route 1
+
+    // set payload
+    string payload1 = "Route 1 completed";
+    ctx.payload = payload1;
+    return ctx.payload;
+}
+
+public function firstSuccessfulRoute2(Context ctx) returns anydata|error {
+    // Route 2
+
+    // set payload
+    string payload2 = "Route 2 completed";
+    ctx.payload = payload2;
+    return ctx.payload;
+}
+
 public function firstSuccessful0(Context ctx) returns anydata|error {
     anydata|error r0 = firstSuccessfulRoute0(ctx);
     if r0 !is error {
@@ -919,33 +946,6 @@ public function firstSuccessful0(Context ctx) returns anydata|error {
         return r2;
     }
     return error("All routes failed", r2);
-}
-
-public function firstSuccessfulRoute2(Context ctx) returns anydata|error {
-    // Route 2
-
-    // set payload
-    string payload2 = "Route 2 completed";
-    ctx.payload = payload2;
-    return ctx.payload;
-}
-
-public function firstSuccessfulRoute1(Context ctx) returns anydata|error {
-    // Route 1
-
-    // set payload
-    string payload1 = "Route 1 completed";
-    ctx.payload = payload1;
-    return ctx.payload;
-}
-
-public function firstSuccessfulRoute0(Context ctx) returns anydata|error {
-    // Route 0
-
-    // set payload
-    string payload0 = "Route 0 completed";
-    ctx.payload = payload0;
-    return ctx.payload;
 }
 
 ```
@@ -1575,6 +1575,57 @@ service / on HTTP_Listener_Configuration {
         ctx.flowVars.unsupportedProperty = ctx.inboundProperties["unsupported.property"];
         ctx.flowVars.unsupportedPropertyAccess = ctx.inboundProperties["unsupported.property"].city;
         ctx.flowVars.httpMethod = ctx.inboundProperties.request.method;
+
+        ctx.inboundProperties.response.setPayload(ctx.payload);
+        return ctx.inboundProperties.response;
+    }
+}
+
+```
+
+- ### Http Listener With Host Property
+
+**Input (http_listener_with_host_property.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:spring="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-current.xsd
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="config" host="${http.host}" port="8081" basePath="/mule3" doc:name="HTTP Listener Configuration"/>
+    <flow name="demoFlow">
+        <http:listener config-ref="config" path="/demo" allowedMethods="GET" doc:name="HTTP"/>
+        <logger message="xxx: logger invoked" level="INFO" doc:name="Logger"/>
+    </flow>
+</mule>
+
+```
+**Output (http_listener_with_host_property.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+
+public type InboundProperties record {|
+    http:Request request;
+    http:Response response;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    InboundProperties inboundProperties;
+|};
+
+configurable string http_host = ?;
+public listener http:Listener config = new (8081, {host: http_host});
+
+service /mule3 on config {
+    resource function get demo(http:Request request) returns http:Response|error {
+        Context ctx = {inboundProperties: {request, response: new}};
+        log:printInfo("xxx: logger invoked");
 
         ctx.inboundProperties.response.setPayload(ctx.payload);
         return ctx.inboundProperties.response;
@@ -2453,14 +2504,14 @@ public function variableEnricherFlow(Context ctx) {
     log:printInfo(string `User ID: ${ctx.flowVars.userId.toString()}, Enriched User ID: ${ctx.flowVars.enrichedUserId.toString()}`);
 }
 
-public function enricher0(Context ctx) returns string? {
-    flow1(ctx);
-    return ctx.flowVars.userId;
-}
-
 public function flow1(Context ctx) {
     log:printInfo("xxx: flow1 starting logger invkoed");
     log:printInfo("xxx: end of flow1 reached");
+}
+
+public function enricher0(Context ctx) returns string? {
+    flow1(ctx);
+    return ctx.flowVars.userId;
 }
 
 ```
@@ -2663,17 +2714,17 @@ import ballerina/log;
 import ballerina/test;
 
 @test:BeforeSuite
-function before\-suite\-setup() returns error? {
+function beforeSuiteSetup() returns error? {
     log:printInfo("Setting up test suite");
 }
 
 @test:AfterSuite
-function after\-suite\-cleanup() returns error? {
+function afterSuiteCleanup() returns error? {
     log:printInfo("Cleaning up test suite");
 }
 
 @test:Config {}
-function test\-assert\-on\-equals() returns error? {
+function testAssertOnEquals() returns error? {
     // Test: Test with assert-on-equals
     // Execution (Act)
     // set payload
@@ -2684,7 +2735,7 @@ function test\-assert\-on\-equals() returns error? {
 }
 
 @test:Config {}
-function test\-with\-mock() returns error? {
+function testWithMock() returns error? {
     // Test: Test with munit mock
     // Behavior (Setup)
     // TODO: MUNIT MOCK — MANUAL CONVERSION REQUIRED.
@@ -2707,7 +2758,7 @@ function test\-with\-mock() returns error? {
 }
 
 @test:Config {}
-function test\-fail() returns error? {
+function testFail() returns error? {
     // Test: Test with explicit fail
     // Validation (Assert)
     test:assertFail("This test should not pass");
@@ -3637,6 +3688,192 @@ function _dwMethod0_(json payload) returns json {
 
 ```
 
+- ### Transform Message With Input Payload Json Sample
+
+**Input (transform_message_with_input_payload_json_sample.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw" xmlns:metadata="http://www.mulesoft.org/schema/mule/metadata"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:spring="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-current.xsd
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd">
+    <flow name="sampleFlow">
+        <dw:transform-message>
+            <dw:input-payload doc:sample="sample_data/json.json"/>
+            <dw:set-variable variableName="userName"><![CDATA[%dw 1.0
+%output application/json
+---
+payload.name]]></dw:set-variable>
+            <dw:set-payload><![CDATA[%dw 1.0
+%output application/json
+---
+{ name: payload.name }]]></dw:set-payload>
+        </dw:transform-message>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_input_payload_json_sample.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function sampleFlow(Context ctx) {
+    json userName = check _dwMethod0_();
+    json _dwOutput_ = check _dwMethod1_();
+    ctx.payload = _dwOutput_;
+}
+
+function _dwMethod0_() returns json|error {
+    return check payload.name;
+}
+
+function _dwMethod1_() returns json|error {
+    return {"name": check payload.name.ensureType(json)};
+}
+
+```
+
+- ### Transform Message With Input Payload No Attributes
+
+**Input (transform_message_with_input_payload_no_attributes.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw" xmlns:metadata="http://www.mulesoft.org/schema/mule/metadata"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:spring="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-current.xsd
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd">
+    <flow name="sampleFlow">
+        <dw:transform-message>
+            <dw:input-payload/>
+            <dw:set-payload><![CDATA[%dw 1.0
+%output application/json
+---
+{ name: payload.name }]]></dw:set-payload>
+        </dw:transform-message>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_input_payload_no_attributes.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function sampleFlow(Context ctx) {
+    json _dwOutput_ = check _dwMethod0_();
+    ctx.payload = _dwOutput_;
+}
+
+function _dwMethod0_() returns json|error {
+    return {"name": check payload[name].ensureType(json)};
+}
+
+```
+
+- ### Transform Message With Input Payload Sample Only
+
+**Input (transform_message_with_input_payload_sample_only.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw" xmlns:metadata="http://www.mulesoft.org/schema/mule/metadata"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:spring="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-current.xsd
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd">
+    <flow name="sampleFlow">
+        <dw:transform-message>
+            <dw:input-payload doc:sample="root_1.xml"/>
+            <dw:set-payload><![CDATA[%dw 1.0
+%output application/json
+---
+sizeOf payload]]></dw:set-payload>
+        </dw:transform-message>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_input_payload_sample_only.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function sampleFlow(Context ctx) {
+    json _dwOutput_ = _dwMethod0_();
+    ctx.payload = _dwOutput_;
+}
+
+function _dwMethod0_() returns json {
+    // TODO: UNSUPPORTED DATAWEAVE EXPRESSION 'sizeOfpayload' OF TYPE 'xml' FOUND. MANUAL CONVERSION REQUIRED.
+    return payload;
+}
+
+```
+
+- ### Transform Message With Input Payload Unknown Mime Type
+
+**Input (transform_message_with_input_payload_unknown_mime_type.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw" xmlns:metadata="http://www.mulesoft.org/schema/mule/metadata"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:spring="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-current.xsd
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd">
+    <flow name="sampleFlow">
+        <dw:transform-message>
+            <dw:input-payload mimeType="application/x-www-form-urlencoded"/>
+            <dw:set-payload><![CDATA[%dw 1.0
+%output application/json
+---
+{ name: payload.name }]]></dw:set-payload>
+        </dw:transform-message>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_input_payload_unknown_mime_type.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function sampleFlow(Context ctx) {
+    json _dwOutput_ = check _dwMethod0_();
+    ctx.payload = _dwOutput_;
+}
+
+function _dwMethod0_() returns json|error {
+    return {"name": check payload[name].ensureType(json)};
+}
+
+```
+
 - ### Transform Message With Simple Value
 
 **Input (transform_message_with_simple_value.xml):**
@@ -3749,10 +3986,6 @@ public type Context record {|
     anydata payload = ();
 |};
 
-function _dwMethod1_(json payload) returns json {
-    // TODO: UNSUPPORTED DATAWEAVE EXPRESSION 'groupBy$.language' FOUND. MANUAL CONVERSION REQUIRED.
-}
-
 public function sampleFlow(Context ctx) {
 
     // TODO: DATAWEAVE PARSING FAILED.
@@ -3775,6 +4008,10 @@ public function sampleFlow(Context ctx) {
 
 function _dwMethod0_(xml payload) returns json {
     // TODO: UNSUPPORTED DATAWEAVE EXPRESSION 'map$+1' OF TYPE 'xml' FOUND. MANUAL CONVERSION REQUIRED.
+}
+
+function _dwMethod1_(json payload) returns json {
+    // TODO: UNSUPPORTED DATAWEAVE EXPRESSION 'groupBy$.language' FOUND. MANUAL CONVERSION REQUIRED.
 }
 
 ```

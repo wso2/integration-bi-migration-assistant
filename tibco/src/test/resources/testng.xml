@@ -5,8 +5,14 @@
             <class name="tibco.converter.TibcoProjectConversionTest"/>
             <class name="tibco.converter.ActivityConversionTest"/>
             <class name="tibco.converter.ConversionUtilsTest"/>
+            <class name="tibco.converter.IntrinsicsTest"/>
             <class name="tibco.parser.XmlToModelTests"/>
             <class name="tibco.analyzer.ResourceLookupTest"/>
+            <class name="tibco.analyzer.ActivityNameResolutionTest"/>
+            <class name="tibco.converter.ProcessLookupTest"/>
+            <class name="tibco.util.PathMatcherTest"/>
+            <class name="tibco.xslt.TibcoFunctionsTest"/>
+            <class name="tibco.xslt.AnalysisResultTest"/>
         </classes>
     </test>
 </suite>

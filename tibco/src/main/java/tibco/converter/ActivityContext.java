@@ -20,12 +20,14 @@ package tibco.converter;
 
 import common.BallerinaModel;
 import common.LoggingUtils;
+import org.jetbrains.annotations.NotNull;
 import tibco.LoggingContext;
 import tibco.model.NameSpace;
 import tibco.model.Resource;
 import tibco.model.Scope;
 import tibco.model.Type;
 
+import java.util.List;
 import java.util.Optional;
 
 public class ActivityContext implements LoggingContext {
@@ -35,8 +37,20 @@ public class ActivityContext implements LoggingContext {
     private int varCounter = 0;
 
     ActivityContext(ProcessContext processContext, Scope.Flow.Activity activity) {
+        assert activity != null : "Activity cannot be null";
         this.activity = activity;
         this.processContext = processContext;
+    }
+
+    // Process-level code such as return bindings has no activity of its own but reuses the activity XSLT pipeline.
+    private ActivityContext(ProcessContext processContext) {
+        this.activity = null;
+        this.processContext = processContext;
+    }
+
+    static @NotNull ActivityContext withoutActivity(ProcessContext processContext) {
+        assert processContext != null : "Process context cannot be null";
+        return new ActivityContext(processContext);
     }
 
     @Override
@@ -62,7 +76,17 @@ public class ActivityContext implements LoggingContext {
     }
 
     String functionName() {
+        assert activity != null : "Process-level context has no activity function";
         return processContext.getAnalysisResult().from(activity).functionName();
+    }
+
+    /**
+     * Resolves a name the way TIBCO does when this activity refers to another one: within this activity's scope
+     * first, then the scopes around it.
+     */
+    Optional<Scope.Flow.Activity> findActivityInScope(String name) {
+        assert activity != null : "Process-level context has no activity scope";
+        return processContext.getAnalysisResult().findActivityInScopeOf(activity, name);
     }
 
     BallerinaModel.Expression.VariableReference contextVarRef() {
@@ -71,6 +95,22 @@ public class ActivityContext implements LoggingContext {
 
     Optional<BallerinaModel.Expression.VariableReference> client(String sharedResourcePropertyName) {
         return processContext.client(sharedResourcePropertyName);
+    }
+
+    Optional<Resource.DataFormatResource> dataFormat(String dataFormatPropertyName) {
+        return processContext.dataFormat(dataFormatPropertyName);
+    }
+
+    boolean hasQualifiedDataFormatFields(Resource.DataFormatResource dataFormat) {
+        return processContext.hasQualifiedDataFormatFields(dataFormat);
+    }
+
+    String getParseDelimitedDataFunction() {
+        return processContext.getParseDelimitedDataFunction();
+    }
+
+    String getRenderDelimitedDataFunction() {
+        return processContext.getRenderDelimitedDataFunction();
     }
 
     public String getNamespaceFixFn() {
@@ -170,12 +210,50 @@ public class ActivityContext implements LoggingContext {
         return processContext.getGetSharedVariableFn();
     }
 
+    public String getPsgLogFn() {
+        return processContext.getPsgLogFn();
+    }
+
+    public @NotNull String getPsgExceptionLogFn() {
+        return processContext.getPsgExceptionLogFn();
+    }
+
+    public String getPsgSetAndLogFn() {
+        return processContext.getPsgSetAndLogFn();
+    }
+
     public Optional<NameSpace> getNameSpaceByUri(String uri) {
         return processContext.getNameSpaceByUri(uri);
     }
 
+    public @NotNull String getSftpDeleteFilesFunction() {
+        return processContext.getSftpDeleteFilesFunction();
+    }
+
+    public @NotNull String getSftpGetFilesFunction() {
+        return processContext.getSftpGetFilesFunction();
+    }
+
+    public @NotNull String getSftpPutFilesFunction() {
+        return processContext.getSftpPutFilesFunction();
+    }
+
+    public @NotNull String getSapRfcParametersFunction() {
+        return processContext.getSapRfcParametersFunction();
+    }
+
+    public @NotNull String getSapRfcToXmlFunction() {
+        return processContext.getSapRfcToXmlFunction();
+    }
+
     public String getFilesInPathFunction() {
         return processContext.getFilesInPathFunction();
+    }
+
+    String getJavaInvokeFunction(String className, String methodName, List<String> parameterNames,
+                                 List<JavaType> parameterTypes, Optional<JavaType> returnType) {
+        return processContext.getJavaInvokeFunction(className, methodName, parameterNames, parameterTypes,
+                returnType);
     }
 
     public void registerUnhandledActivity(tibco.model.Scope.Flow.Activity activity, Exception e) {

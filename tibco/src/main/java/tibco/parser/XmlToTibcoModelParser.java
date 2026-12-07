@@ -23,6 +23,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import tibco.TibcoToBalConverter;
 import tibco.converter.ConversionUtils;
 import tibco.model.Method;
 import tibco.model.NameSpace;
@@ -32,6 +33,8 @@ import tibco.model.Process5;
 import tibco.model.Process5.ExplicitTransitionGroup.InlineActivity;
 import tibco.model.Process5.ExplicitTransitionGroup.InlineActivity.XMLParseActivity;
 import tibco.model.Process5.ExplicitTransitionGroup.InlineActivity.XMLRenderActivity;
+import tibco.model.Process5.ExplicitTransitionGroup.NestedGroup.CriticalSectionGroup;
+import tibco.model.Process5.ExplicitTransitionGroup.NestedGroup.ErrorLoopGroup;
 import tibco.model.Process5.ExplicitTransitionGroup.NestedGroup.LoopGroup;
 import tibco.model.Process5.ExplicitTransitionGroup.NestedGroup.LoopGroup.SourceExpression;
 import tibco.model.Process5.ExplicitTransitionGroup.Transition;
@@ -48,14 +51,20 @@ import tibco.model.Type;
 import tibco.model.ValueSource;
 import tibco.model.Variable;
 import tibco.model.XSD;
+import tibco.model.XmlInputStyle;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -70,6 +79,13 @@ import static common.LoggingUtils.Level.SEVERE;
 import static common.LoggingUtils.Level.WARN;
 
 public final class XmlToTibcoModelParser {
+
+    private static final String GROUP_START_NODE = "start";
+    private static final Set<String> CRITICAL_SECTION_SETTINGS =
+            Set.of("groupType", "serializable", "scope", "criticalSectionLock");
+    private static final String DELIMITED_DATA_FORMAT = "Delimiter separated";
+    private static final String SINGLE_SEPARATOR_PARSE_RULE =
+            "Treat all characters as entered as a single column separator string";
 
     private XmlToTibcoModelParser() {
     }
@@ -188,8 +204,10 @@ public final class XmlToTibcoModelParser {
             Element connectionConfig = getFirstChildWithTag(configuration, "connectionConfig");
             String jdbcDriver = parseOptionalAttribute(connectionConfig, "jdbcDriver").orElse("jdbcDriver");
             String dbUrl = parseOptionalAttribute(connectionConfig, "dbURL").orElse("dbURL");
-            Collection<Resource.SubstitutionBinding> substitutionBindings = getChildrenWithTag(connectionConfig,
-                    "substitutionBindings")
+            // username and password are bound on the configuration, the connection settings on connectionConfig.
+            Collection<Resource.SubstitutionBinding> substitutionBindings = Stream.concat(
+                            getChildrenWithTag(configuration, "substitutionBindings"),
+                            getChildrenWithTag(connectionConfig, "substitutionBindings"))
                     .map(XmlToTibcoModelParser::parseSubstitutionBinding).toList();
             cx.log(INFO, "Done parsing JDBCResource: " + name);
             cx.logState("Parsed JDBCResource: " + name);
@@ -253,16 +271,147 @@ public final class XmlToTibcoModelParser {
             Optional<Integer> port = tcpDetails.hasAttribute("port")
                     ? Optional.of(expectIntAttribute(tcpDetails, "port"))
                     : Optional.empty();
-            Collection<Resource.SubstitutionBinding> substitutionBindings = getChildrenWithTag(tcpDetails,
-                    "substitutionBindings")
+            boolean ssl = Boolean.parseBoolean(configuration.getAttribute("useSSL"))
+                    || Boolean.parseBoolean(configuration.getAttribute("useDefaultSSL"));
+            // The SSL flags are bound on the configuration element, the host and port on tcpDetails.
+            Collection<Resource.SubstitutionBinding> substitutionBindings = Stream.concat(
+                            getChildrenWithTag(configuration, "substitutionBindings"),
+                            getChildrenWithTag(tcpDetails, "substitutionBindings"))
                     .map(XmlToTibcoModelParser::parseSubstitutionBinding).toList();
             cx.log(INFO, "Done parsing HTTPClientResource: " + name);
             cx.logState("Parsed HTTPClientResource: " + name);
-            return Optional.of(new Resource.HTTPClientResource(name, cx.getResourcePath(), port, substitutionBindings));
+            return Optional.of(new Resource.HTTPClientResource(name, cx.getResourcePath(),
+                    parseOptionalAttribute(tcpDetails, "host"), port, ssl, substitutionBindings));
         } catch (Exception ex) {
             cx.registerUnsupportedResource(root, name);
             return Optional.empty();
         }
+    }
+
+    public static @NotNull Optional<Resource.SFTPResource> parseSFTPResource(ResourceContext cx, Element root) {
+        cx.log(INFO, "Start parsing SFTPResource");
+        cx.logState("Start parsing SFTPResource");
+        String name = "";
+        try {
+            name = tryGetAttributeIgnoringNamespace(root, "name").orElse("");
+            Element configuration = getFirstChildWithTag(root, "configuration");
+            boolean privKeyAuth = Boolean.parseBoolean(configuration.getAttribute("privKeyAuth"));
+            Map<String, String> configValues = new HashMap<>();
+            for (String field : List.of("host", "port", "userName", "password", "privKey", "privKeypassword")) {
+                parseOptionalAttribute(configuration, field).ifPresent(value -> configValues.put(field, value));
+            }
+            Collection<Resource.SubstitutionBinding> substitutionBindings = getChildrenWithTag(configuration,
+                    "substitutionBindings")
+                    .map(XmlToTibcoModelParser::parseSubstitutionBinding).toList();
+            cx.log(INFO, "Done parsing SFTPResource: " + name);
+            cx.logState("Parsed SFTPResource: " + name);
+            return Optional.of(new Resource.SFTPResource(name, cx.getResourcePath(), privKeyAuth, configValues,
+                    substitutionBindings));
+        } catch (Exception ex) {
+            cx.registerUnsupportedResource(root, name);
+            return Optional.empty();
+        }
+    }
+
+    public static @NotNull Optional<Resource.SAPConnectionResource> parseSAPConnectionResource(ResourceContext cx,
+                                                                                              Element root) {
+        cx.log(INFO, "Start parsing SAPConnectionResource");
+        cx.logState("Start parsing SAPConnectionResource");
+        String name = "";
+        try {
+            name = tryGetAttributeIgnoringNamespace(root, "name").orElse("");
+            Element configuration = getFirstChildWithTag(root, "configuration");
+            Map<String, String> configValues = new HashMap<>();
+            NamedNodeMap attributes = configuration.getAttributes();
+            for (int i = 0; i < attributes.getLength(); i++) {
+                Node attribute = attributes.item(i);
+                configValues.put(getTagNameWithoutNameSpace(attribute.getNodeName()), attribute.getNodeValue());
+            }
+            Collection<Resource.SubstitutionBinding> substitutionBindings = getChildrenWithTag(configuration,
+                    "substitutionBindings")
+                    .map(XmlToTibcoModelParser::parseSubstitutionBinding).toList();
+            cx.log(INFO, "Done parsing SAPConnectionResource: " + name);
+            cx.logState("Parsed SAPConnectionResource: " + name);
+            return Optional.of(new Resource.SAPConnectionResource(name, cx.getResourcePath(), configValues,
+                    substitutionBindings));
+        } catch (Exception ex) {
+            cx.registerUnsupportedResource(root, name);
+            return Optional.empty();
+        }
+    }
+
+    public static @NotNull Optional<Resource.SharedLock> parseSharedLock(ResourceContext cx, Element root) {
+        cx.logState("Parsing SharedLock: " + cx.getResourcePath());
+        return Optional.of(new Resource.SharedLock(
+                tryGetFirstChildWithTag(root, "name").map(Element::getTextContent).map(String::strip).orElse(""),
+                cx.getResourcePath(),
+                tryGetFirstChildWithTag(root, "config")
+                        .flatMap(config -> tryGetFirstChildWithTag(config, "multi-engine"))
+                        .map(value -> Boolean.parseBoolean(value.getTextContent().strip()))
+                        .orElse(false)));
+    }
+
+    public static @NotNull Optional<Resource.DataFormatResource> parseDataFormatResource(ResourceContext cx,
+                                                                                         Element root) {
+        cx.log(INFO, "Start parsing DataFormatResource");
+        cx.logState("Start parsing DataFormatResource");
+        String name = "";
+        try {
+            name = tryGetAttributeIgnoringNamespace(root, "name").orElse("");
+            Element configuration = getFirstChildWithTag(root, "configuration");
+            String formatType = configuration.getAttribute("formatType");
+            if (!formatType.equals(DELIMITED_DATA_FORMAT)) {
+                throw new ParserException("Unsupported data format type: " + formatType, configuration);
+            }
+            String parseRule = configuration.getAttribute("colSeparatorParseRule");
+            if (!parseRule.isEmpty() && !parseRule.equals(SINGLE_SEPARATOR_PARSE_RULE)) {
+                throw new ParserException("Unsupported column separator parse rule: " + parseRule, configuration);
+            }
+            String columnSeparator = configuration.getAttribute("colSeparator");
+            if (columnSeparator.isEmpty()) {
+                throw new ParserException("Data format has no column separator", configuration);
+            }
+            if (isConfigurableValue(columnSeparator) || getChildrenWithTag(configuration, "substitutionBindings")
+                    .anyMatch(binding -> binding.getAttribute("template").equals("colSeparator"))) {
+                throw new ParserException("Unsupported configurable column separator", configuration);
+            }
+            String schemaElementQName = configuration.getAttribute("schemaElementQName");
+            int prefixEnd = schemaElementQName.indexOf(':');
+            if (schemaElementQName.substring(prefixEnd + 1).isEmpty()) {
+                throw new ParserException("Data format has no schema element", configuration);
+            }
+            String rowNamespace = prefixEnd < 0 ? root.getAttribute("xmlns")
+                    : root.getAttribute("xmlns:" + schemaElementQName.substring(0, prefixEnd));
+            if (prefixEnd >= 0 && rowNamespace.isEmpty()) {
+                throw new ParserException("Undeclared schema element prefix: " + schemaElementQName, configuration);
+            }
+            List<String> fieldNames = getChildrenWithTag(configuration, "fieldOffsets")
+                    .map(fieldOffset -> fieldOffset.getAttribute("name"))
+                    .toList();
+            cx.log(INFO, "Done parsing DataFormatResource: " + name);
+            cx.logState("Parsed DataFormatResource: " + name);
+            return Optional.of(new Resource.DataFormatResource(name, cx.getResourcePath(),
+                    columnSeparator(columnSeparator),
+                    lineSeparator(configuration, configuration.getAttribute("lineSeparator")), rowNamespace,
+                    schemaElementQName.substring(prefixEnd + 1), fieldNames));
+        } catch (Exception ex) {
+            cx.registerUnsupportedResource(root, name);
+            return Optional.empty();
+        }
+    }
+
+    private static @NotNull String columnSeparator(String separator) {
+        return separator.equals("Tab") ? "\t" : separator;
+    }
+
+    private static @NotNull String lineSeparator(Element configuration, String separator) {
+        return switch (separator) {
+            case "New Line", "" -> "\n";
+            case "Carriage Return/Line Feed (windows)" -> "\r\n";
+            case "Carriage Return" -> "\r";
+            default -> throw new ParserException("Unsupported data format line separator: " + separator,
+                    configuration);
+        };
     }
 
     private static Resource.SubstitutionBinding parseSubstitutionBinding(Element element) {
@@ -357,6 +506,12 @@ public final class XmlToTibcoModelParser {
                     transitionGroup = transitionGroup.append(parseTransition(cx, element));
                 }
                 case "starter" -> transitionGroup = transitionGroup.setStartActivity(parseInlineActivity(cx, element));
+                case "startName" -> {
+                    String startName = element.getTextContent();
+                    if (startName != null && !startName.isBlank()) {
+                        transitionGroup = transitionGroup.setStartName(startName.strip());
+                    }
+                }
                 case "returnBindings" -> {
                     if (!isEmpty(element)) {
                         transitionGroup = transitionGroup.setReturnBindings(parseReturnBindings(cx, element));
@@ -424,6 +579,7 @@ public final class XmlToTibcoModelParser {
             case SOAP_SEND_RECEIVE -> parseSoapSendReceive(cx, element, name, inputBinding);
             case SOAP_SEND_REPLY -> new InlineActivity.SOAPSendReply(element, name, inputBinding, cx.fileName());
             case LOOP_GROUP -> parseLoopGroup(cx, element, name, inputBinding);
+            case CRITICAL_SECTION_GROUP -> parseCriticalSectionGroup(cx, element, name, inputBinding);
             case REST -> parseREST(cx, element, name, inputBinding);
             case CATCH -> new InlineActivity.Catch(element, name, inputBinding, cx.fileName());
             case JSON_PARSER_ACTIVITY -> parseJSONParserActivity(cx, element, name, inputBinding);
@@ -443,6 +599,7 @@ public final class XmlToTibcoModelParser {
             case ON_STARTUP -> new InlineActivity.OnStartupEventSource(element, name, inputBinding, cx.fileName());
             case LIST_FILES -> parseListFilesActivity(cx, element, name, inputBinding);
             case GENERATE_ERROR -> new InlineActivity.GenerateError(element, name, inputBinding, cx.fileName());
+            case RETHROW -> new InlineActivity.Rethrow(element, name, inputBinding, cx.fileName());
         };
     }
 
@@ -487,73 +644,221 @@ public final class XmlToTibcoModelParser {
 
     private static InlineActivity.JSONRender parseJSONRenderActivity(ProcessContext cx, Element element, String name,
             Flow.Activity.InputBinding inputBinding) {
-        return new InlineActivity.JSONRender(element, name, inputBinding, getJSONActivityTarget(element),
+        return new InlineActivity.JSONRender(element, name, inputBinding, getJSONActivityTarget(cx, element),
                 cx.fileName());
     }
 
     private static InlineActivity.JSONParser parseJSONParserActivity(ProcessContext cx, Element element, String name,
             Flow.Activity.InputBinding inputBinding) {
-        return new InlineActivity.JSONParser(element, name, inputBinding, getJSONActivityTarget(element),
+        return new InlineActivity.JSONParser(element, name, inputBinding, getJSONActivityTarget(cx, element),
                 cx.fileName());
     }
 
-    private static @NotNull Optional<XSD> getJSONActivityTarget(Element element) {
+    private static @NotNull Optional<XSD> getJSONActivityTarget(Context cx, Element element) {
         return tryGetFirstChildWithTag(element, "config")
                 .flatMap(config -> tryGetFirstChildWithTag(config, "ActivityOutputEditor"))
                 .flatMap(activityOutputEditor -> tryGetFirstChildWithTag(activityOutputEditor, "element"))
-                .map(XmlToTibcoModelParser::parseXSD);
+                .flatMap(each -> tryParseXSD(cx, each));
     }
 
-    private static XSD parseXSD(Element element) {
-        return new XSD(parseXSDXElement(element), element);
+    private static @NotNull Optional<XSD> tryParseXSD(Context cx, Element element) {
+        try {
+            return Optional.of(parseXSD(cx, element));
+        } catch (Exception ex) {
+            cx.registerPartiallySupportedSchema(element);
+            return Optional.empty();
+        }
     }
 
-    private static XSD.Element parseXSDXElement(Element element) {
+    private static @NotNull XSD parseXSD(Context cx, Element element) {
+        return new XSD(parseXSDXElement(cx, element), element);
+    }
+
+    private static @NotNull XSD.Element parseXSDXElement(Context cx, Element element) {
         String name = element.getAttribute("name");
         String typeAttr = element.getAttribute("type");
-        XSD.XSDType type = typeAttr.isBlank() ? parseComplexType(getFirstChildWithTag(element, "complexType"))
-                : XSD.XSDType.BasicXSDType.parse(typeAttr);
-        String minOccursAttrib = element.getAttribute("minOccurs");
-        Optional<Integer> minOccurs = minOccursAttrib.isBlank() ? Optional.empty()
-                : tryParseConfig(Optional.of(minOccursAttrib), Integer::parseInt);
+        return new XSD.Element(name,
+                typeAttr.isBlank() ? parseComplexType(cx, getFirstChildWithTag(element, "complexType"))
+                        : XSD.XSDType.BasicXSDType.parse(typeAttr),
+                parseMinOccurs(element), parseMaxOccurs(element));
+    }
 
+    private static @NotNull Optional<Integer> parseMinOccurs(Element element) {
+        String minOccursAttrib = element.getAttribute("minOccurs");
+        return minOccursAttrib.isBlank() ? Optional.empty()
+                : tryParseConfig(Optional.of(minOccursAttrib), Integer::parseInt);
+    }
+
+    private static @NotNull Optional<Integer> parseMaxOccurs(Element element) {
         String maxOccursAttrib = element.getAttribute("maxOccurs");
-        Optional<Integer> maxOccurs = maxOccursAttrib.isBlank() || maxOccursAttrib.equals("unbounded")
+        return maxOccursAttrib.isBlank() || maxOccursAttrib.equals("unbounded")
                 ? Optional.empty()
                 : tryParseConfig(Optional.of(maxOccursAttrib), Integer::parseInt);
-
-        return new XSD.Element(name, type, minOccurs, maxOccurs);
     }
 
-    private static XSD.XSDType.ComplexType parseComplexType(Element complexType) {
-        return new XSD.XSDType.ComplexType(parseXSDSequence(getFirstChildWithTag(complexType, "sequence")));
+    private static @NotNull XSD.XSDType.ComplexType parseComplexType(Context cx, Element complexType) {
+        return new XSD.XSDType.ComplexType(parseXSDSequence(cx, getFirstChildWithTag(complexType, "sequence")));
     }
 
-    private static XSD.XSDType.ComplexType.ComplexTypeBody.Sequence parseXSDSequence(Element sequence) {
-        return new XSD.XSDType.ComplexType.ComplexTypeBody.Sequence(
-                ElementIterable.of(sequence).stream().map(XmlToTibcoModelParser::parseXSDXElement).toList());
+    private static @NotNull XSD.XSDType.ComplexType.ComplexTypeBody.Sequence parseXSDSequence(Context cx,
+            Element sequence) {
+        return new XSD.XSDType.ComplexType.ComplexTypeBody.Sequence(ElementIterable.of(sequence).stream()
+                .map(child -> {
+                    try {
+                        return Optional.of(parseXSDXElement(cx, child));
+                    } catch (Exception ex) {
+                        cx.registerPartiallySupportedSchema(child);
+                        String name = child.getAttribute("name");
+                        return name.isBlank() ? Optional.<XSD.Element>empty()
+                                : Optional.of(new XSD.Element(name, XSD.XSDType.BasicXSDType.ANY,
+                                        parseMinOccurs(child), parseMaxOccurs(child)));
+                    }
+                })
+                .flatMap(Optional::stream)
+                .toList());
     }
 
     private static InlineActivity.SOAPSendReceive parseSoapSendReceive(ProcessContext cx, Element element, String name,
             Flow.Activity.InputBinding inputBinding) {
-        String endpointURL = getInlineActivityConfigValue(element, "endpointURL");
         Optional<String> soapAction = tryGetInlineActivityConfigValue(element, "soapAction");
-        return new InlineActivity.SOAPSendReceive(element, name, inputBinding, soapAction, endpointURL, cx.fileName());
+        Optional<String> endpointURL = tryGetInlineActivityConfigValue(element, "endpointURL");
+        if (endpointURL.isPresent()) {
+            return new InlineActivity.SOAPSendReceive.HTTPEndpoint(element, name, inputBinding, soapAction,
+                    endpointURL.get(), cx.fileName());
+        }
+        Element config = getFirstChildWithTag(element, "config");
+        Element jmsChannel = tryGetFirstChildWithTag(config, "sharedChannels")
+                .flatMap(sharedChannels -> tryGetFirstChildWithTag(sharedChannels, "jmsChannel"))
+                .orElseThrow(() -> new ParserException(
+                        "SOAPSendReceive without either an endpointURL or a jmsChannel is not supported", element));
+        return new InlineActivity.SOAPSendReceive.JMSProducer(element, name, inputBinding, soapAction,
+                parseSoapJmsChannel(jmsChannel), parseOptionalInt(config, "timeout"),
+                parseSoapJmsTimeoutType(config), cx.fileName());
     }
 
-    private static @NotNull LoopGroup parseLoopGroup(ProcessContext cx, Element element, String name,
+    private static Optional<String> parseSoapJmsTimeoutType(Element config) {
+        return parseSoapJmsChannelValue(config, "timeoutType").map(timeoutType -> {
+            if (!timeoutType.equalsIgnoreCase("Seconds") && !timeoutType.equalsIgnoreCase("Milliseconds")) {
+                throw new ParserException(
+                        "Unsupported SOAPSendReceive timeoutType: " + timeoutType
+                                + ". Only Seconds and Milliseconds are supported", config);
+            }
+            return timeoutType;
+        });
+    }
+
+    private static InlineActivity.SOAPSendReceive.JMSChannel parseSoapJmsChannel(Element jmsChannel) {
+        return new InlineActivity.SOAPSendReceive.JMSChannel(
+                parseSoapJmsChannelValue(jmsChannel, "NamingURL"),
+                parseSoapJmsChannelValue(jmsChannel, "NamingInitialContextFactory"),
+                parseSoapJmsChannelValue(jmsChannel, "NamingPrincipal"),
+                parseSoapJmsChannelValue(jmsChannel, "NamingCredential"),
+                parseSoapJmsChannelValue(jmsChannel, "ConnectionFactory"),
+                parseSoapJmsChannelValue(jmsChannel, "JMSTo"),
+                parseSoapJmsChannelValue(jmsChannel, "JMSMessageType"),
+                parseSoapJmsChannelValue(jmsChannel, "JMSDeliveryMode"),
+                parseOptionalInt(jmsChannel, "JMSPriority"),
+                parseOptionalInt(jmsChannel, "JMSTimeToLive"),
+                parseSoapJmsChannelValue(jmsChannel, "JMSUserName"),
+                parseSoapJmsChannelValue(jmsChannel, "JMSPassword"));
+    }
+
+    private static Optional<String> parseSoapJmsChannelValue(Element jmsChannel, String tag) {
+        return parseOptionalString(jmsChannel, tag).filter(Predicate.not(String::isBlank));
+    }
+
+    private static @NotNull InlineActivity parseLoopGroup(ProcessContext cx, Element element, String name,
             Flow.Activity.InputBinding inputBinding) {
+        if (tryGetInlineActivityConfigValue(element, "groupType").filter("errorLoop"::equals).isPresent()) {
+            return parseErrorLoopGroup(cx, element, name, inputBinding);
+        }
         SourceExpression overExpr = parseSourceExpression(getInlineActivityConfigValue(element, "over"));
         Optional<String> iterationElementSlot = tryGetInlineActivityConfigValue(element, "iterationElementSlot");
         Optional<String> indexSlot = tryGetInlineActivityConfigValue(element, "indexSlot");
         Optional<String> activityOutputName = tryGetInlineActivityConfigValue(element, "activityOutputName");
         boolean accumulateOutput = tryGetInlineActivityConfigValue(element, "accumulateOutput")
                 .map(val -> val.equals("true")).orElse(false);
+        return new LoopGroup(element, name, inputBinding, overExpr, iterationElementSlot, indexSlot,
+                activityOutputName, accumulateOutput, parseGroupBody(cx, element), cx.fileName());
+    }
+
+    private static @NotNull ErrorLoopGroup parseErrorLoopGroup(ProcessContext cx, Element element, String name,
+            Flow.Activity.InputBinding inputBinding) {
+        return new ErrorLoopGroup(element, name, inputBinding,
+                tryGetInlineActivityConfigValue(element, "indexSlot"),
+                // The condition is evaluated as a stylesheet so that its $variable references bind like any other
+                // mapping.
+                tryGetInlineActivityConfigValue(element, "errorCondition")
+                        .map(condition -> booleanStyleSheet(cx, ErrorLoopGroup.CONDITION_RESULT, condition))
+                        .orElseThrow(() -> new ParserException("errorLoop group has no error condition", element)),
+                tryGetInlineActivityConfigValue(element, "suspendAfterErrorRetry")
+                        .map(Boolean::parseBoolean).orElse(false),
+                parseGroupBody(cx, element), cx.fileName());
+    }
+
+    private static Flow.Activity.Expression.@NotNull XSLT booleanStyleSheet(ProcessContext cx, String resultElement,
+            String xPath) {
+        return wrapInStyleSheet(cx, "<%1$s><xsl:value-of select=\"boolean(%2$s)\"/></%1$s>".formatted(
+                resultElement, escapeXmlAttribute(xPath)));
+    }
+
+    private static @NotNull CriticalSectionGroup parseCriticalSectionGroup(ProcessContext cx, Element element,
+            String name, Flow.Activity.InputBinding inputBinding) {
+        List<String> unsupportedSettings = tryGetFirstChildWithTag(element, "config").stream()
+                .flatMap(config -> ElementIterable.of(config).stream())
+                .filter(setting -> !setting.getTextContent().isBlank())
+                .map(XmlToTibcoModelParser::getTagNameWithoutNameSpace)
+                .filter(Predicate.not(CRITICAL_SECTION_SETTINGS::contains))
+                .toList();
+        unsupportedSettings.forEach(setting -> cx.log(WARN, "critical section group '" + name + "' sets '" + setting
+                + "', which is not supported and has been ignored"));
+        boolean serializable = tryGetInlineActivityConfigValue(element, "serializable")
+                .map(value -> Boolean.parseBoolean(value.strip())).orElse(false);
+        if (serializable) {
+            cx.log(WARN, "critical section group '" + name + "' sets 'serializable', which is not supported and "
+                    + "has been ignored");
+        }
+        if (serializable || !unsupportedSettings.isEmpty()) {
+            cx.registerPartiallySupportedActivity(element, name, InlineActivity.InlineActivityType
+                    .CRITICAL_SECTION_GROUP.toTibcoType());
+        }
+        return new CriticalSectionGroup(element, name, inputBinding, parseGroupBody(cx, element),
+                parseCriticalSectionLockPath(cx, element, name), cx.fileName());
+    }
+
+    private static @NotNull Optional<String> parseCriticalSectionLockPath(
+            ProcessContext cx, Element element, String name) {
+        String scope = tryGetInlineActivityConfigValue(element, "scope")
+                .map(value -> value.strip().toLowerCase(Locale.ROOT)).orElse("single");
+        Optional<String> lockPath = tryGetInlineActivityConfigValue(element, "criticalSectionLock")
+                .map(path -> "/" + path.strip().replace('\\', '/').replaceFirst("^/+", ""))
+                .filter(path -> path.length() > 1);
+        if (!scope.equals("multiple")) {
+            if (!scope.equals("single")) {
+                cx.log(WARN, "critical section group '" + name + "' has unknown scope '" + scope
+                        + "'; it is converted as a single-group critical section");
+            }
+            lockPath.ifPresent(path -> cx.log(WARN, "critical section group '" + name + "' names lock object '"
+                    + path + "' without multiple-group scope; the lock object is ignored"));
+            return Optional.empty();
+        }
+        if (lockPath.isEmpty()) {
+            cx.log(WARN, "critical section group '" + name + "' has multiple-group scope but no lock object; "
+                    + "it is converted as a single-group critical section");
+        }
+        return lockPath;
+    }
+
+    private static @NotNull String escapeXmlAttribute(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    private static @NotNull Process5.ExplicitTransitionGroup parseGroupBody(ProcessContext cx, Element element) {
         Process5.ExplicitTransitionGroup transitionGroup = new Process5.ExplicitTransitionGroup();
         for (Element child : new ElementIterable(element)) {
             String tag = getTagNameWithoutNameSpace(child);
             switch (tag) {
-                case "activity" -> {
+                case "activity", "group" -> {
                     transitionGroup = transitionGroup.append(parseInlineActivity(cx, child));
                 }
                 case "transition" -> {
@@ -570,8 +875,16 @@ public final class XmlToTibcoModelParser {
                 }
             }
         }
-        return new LoopGroup(element, name, inputBinding, overExpr, iterationElementSlot, indexSlot,
-                activityOutputName, accumulateOutput, transitionGroup, cx.fileName());
+        if (transitionGroup.startActivity().isPresent()) {
+            return transitionGroup;
+        }
+        // A group body has no starter; its transitions leave an implicit "start" node instead.
+        return transitionGroup.transitions().stream()
+                .map(Transition::from)
+                .filter(GROUP_START_NODE::equalsIgnoreCase)
+                .findFirst()
+                .map(transitionGroup::setStartName)
+                .orElse(transitionGroup);
     }
 
     private static SourceExpression parseSourceExpression(String expression) {
@@ -623,8 +936,12 @@ public final class XmlToTibcoModelParser {
 
     private static XMLParseActivity parseXmlParseActivity(ProcessContext cx, Element element, String name,
             Flow.Activity.InputBinding inputBinding) {
-        XMLParseActivity.InputStyle inputStyle =
-                XMLParseActivity.InputStyle.from(getInlineActivityConfigValue(element, "inputStyle"));
+        XmlInputStyle inputStyle;
+        try {
+            inputStyle = XmlInputStyle.from(getInlineActivityConfigValue(element, "inputStyle"));
+        } catch (IllegalArgumentException ex) {
+            throw new ParserException(ex.getMessage(), element);
+        }
         return new XMLParseActivity(element, name, inputBinding, inputStyle, cx.fileName());
     }
 
@@ -723,9 +1040,11 @@ public final class XmlToTibcoModelParser {
     }
 
     private static Flow.Activity.Expression.@NotNull XSLT parseXSLTTag(ProcessContext cx, Element element) {
-        String content = ElementIterable.of(element).stream().map(ConversionUtils::elementToString)
-                .collect(Collectors.joining());
+        return wrapInStyleSheet(cx, ElementIterable.of(element).stream().map(ConversionUtils::elementToString)
+                .collect(Collectors.joining()));
+    }
 
+    private static Flow.Activity.Expression.@NotNull XSLT wrapInStyleSheet(ProcessContext cx, String content) {
         StringBuilder namespaceDeclarations = new StringBuilder();
         // Track prefixes to avoid redeclaration
         Set<String> declaredPrefixes = new java.util.HashSet<>();
@@ -761,7 +1080,28 @@ public final class XmlToTibcoModelParser {
     private static Transition parseTransition(ProcessContext cx, Element element) {
         String from = getFirstChildWithTag(element, "from").getTextContent();
         String to = getFirstChildWithTag(element, "to").getTextContent();
-        return new Transition(from, to);
+        return new Transition(from, to, parseTransitionCondition(cx, element));
+    }
+
+    private static Transition.@NotNull Condition parseTransitionCondition(ProcessContext cx, Element element) {
+        String conditionType = tryGetFirstChildWithTag(element, "conditionType")
+                .map(Element::getTextContent).map(String::strip).orElse("always");
+        return switch (conditionType) {
+            case "always" -> new Transition.Condition.Always();
+            case "xpath" -> tryGetFirstChildWithTag(element, "xpath").map(Element::getTextContent)
+                    .filter(xPath -> !xPath.isBlank())
+                    .<Transition.Condition>map(xPath -> new Transition.Condition.XPath(booleanStyleSheet(cx,
+                            Transition.Condition.XPath.CONDITION_RESULT, xPath)))
+                    .orElseGet(() -> unsupportedTransitionCondition(cx, element));
+            case "otherwise" -> new Transition.Condition.Otherwise();
+            case "error" -> new Transition.Condition.Error();
+            default -> unsupportedTransitionCondition(cx, element);
+        };
+    }
+
+    private static Transition.@NotNull Condition unsupportedTransitionCondition(ProcessContext cx, Element element) {
+        cx.registerUnsupportedTransition(element);
+        return new Transition.Condition.Unsupported();
     }
 
     // TODO: fill this
@@ -792,23 +1132,50 @@ public final class XmlToTibcoModelParser {
     }
 
     private static Stream<Scope.FaultHandler> parseFaultHandlers(ProcessContext cx, Element element) {
-        return ElementIterable.of(element).stream().map(e -> parseFaultHandler(cx, e));
+        return ElementIterable.of(element).stream()
+                .map(e -> tryParseFaultHandler(cx, e))
+                .flatMap(Optional::stream);
+    }
+
+    private static Optional<Scope.FaultHandler> tryParseFaultHandler(ProcessContext cx, Element element) {
+        try {
+            return Optional.of(parseFaultHandler(cx, element));
+        } catch (Exception ex) {
+            cx.log(SEVERE, "Skipping unsupported fault handler in " + cx.fileName() + ": " + ex.getMessage());
+            return Optional.empty();
+        }
     }
 
     private static Scope.FaultHandler parseFaultHandler(ProcessContext cx, Element element) {
         String tag = getTagNameWithoutNameSpace(element);
         return switch (tag) {
             case "catchAll" -> parseCatchAll(cx, element);
+            case "catch" -> parseCatch(cx, element);
             default -> throw new ParserException("Unsupported fault handler " + tag, element);
         };
     }
 
     private static Flow.Activity.CatchAll parseCatchAll(ProcessContext cx, Element element) {
+        return new Flow.Activity.CatchAll(parseFaultHandlerScope(cx, element), element, cx.fileName());
+    }
+
+    private static Flow.Activity.Catch parseCatch(ProcessContext cx, Element element) {
+        String faultName = element.getAttribute("faultName");
+        if (faultName.isBlank()) {
+            faultName = element.getAttribute("faultElement");
+        }
+        String faultVariable = element.getAttribute("faultVariable");
+        return new Flow.Activity.Catch(faultName, faultVariable.isBlank() ? Optional.empty()
+                : Optional.of(faultVariable),
+                parseFaultHandlerScope(cx, element), element, cx.fileName());
+    }
+
+    private static Scope parseFaultHandlerScope(ProcessContext cx, Element element) {
         Element scope = expectNChildren(element, 1).iterator().next();
         if (!getTagNameWithoutNameSpace(scope).equals("scope")) {
             throw new ParserException("Expected a scope", element);
         }
-        return new Flow.Activity.CatchAll(parseScope(cx, scope), element, cx.fileName());
+        return parseScope(cx, scope);
     }
 
     private static Flow parseFlow(ProcessContext cx, Element flow) {
@@ -858,10 +1225,24 @@ public final class XmlToTibcoModelParser {
             Flow.Activity result = parseActivityInner(cx, element);
             return result;
         } catch (Exception ex) {
-            cx.registerUnhandledActivity(element, name, getTagNameWithoutNameSpace(element), cx.fileName());
-            cx.log(SEVERE, "Exception while parsing activity: " + name + ". " + ex.getMessage());
-            return parseUnhandledActivity(cx, element, ex.getMessage());
+            Element activity = unwrapExtensionActivity(element);
+            String activityName = activity.hasAttribute("name") ? activity.getAttribute("name") : name;
+            String type = tryGetFirstChildWithTag(activity, "config")
+                    .flatMap(config -> tryGetFirstChildWithTag(config, "BWActivity"))
+                    .map(bwActivity -> bwActivity.getAttribute("activityTypeID"))
+                    .orElse(tag);
+            cx.registerUnhandledActivity(element, activityName, type, cx.fileName());
+            cx.log(SEVERE, "Exception while parsing activity: " + activityName + ". " + ex.getMessage());
+            return parseUnhandledActivity(cx, activity, element, "Unsupported activity %s: %s".formatted(activityName,
+                    String.valueOf(ex.getMessage()).lines().findFirst().orElse("")));
         }
+    }
+
+    // A BW6 extensionActivity wraps the actual activity, which carries the name and the links.
+    private static @NotNull Element unwrapExtensionActivity(Element element) {
+        List<Element> children = ElementIterable.of(element).stream().toList();
+        return getTagNameWithoutNameSpace(element).equals("extensionActivity") && children.size() == 1
+                ? children.getFirst() : element;
     }
 
     private static Flow.Activity parseActivityInner(ProcessContext cx, Element element) {
@@ -876,6 +1257,7 @@ public final class XmlToTibcoModelParser {
             case "scope" -> parseNestedScope(cx, element);
             case "assign" -> parseAssign(cx, element);
             case "forEach" -> parseForeach(cx, element);
+            case "repeatUntil" -> parseRepeatUntil(cx, element);
             case "catchAll" -> parseCatchAll(cx, element);
             case "activity" -> parseInlineActivity(cx, element);
             default -> throw new ParserException("Unsupported activity tag: " + tag, element);
@@ -891,6 +1273,14 @@ public final class XmlToTibcoModelParser {
         Scope scope = parseScope(cx, getFirstChildWithTag(element, "scope"));
         return new Flow.Activity.Foreach(counterName, scope, startCounterValue, finalCounterValue,
                 element, cx.fileName());
+    }
+
+    private static Flow.Activity.RepeatUntil parseRepeatUntil(ProcessContext cx, Element element) {
+        String counterName = element.getAttributeNS("http://www.tibco.com/bpel/2007/extensions", "counterName");
+        Flow.Activity.Expression.XPath condition = parseXPath(getFirstChildWithTag(element, "condition"));
+        Flow flow = parseFlow(cx, getFirstChildWithTag(element, "flow"));
+        Scope scope = new Scope(element.getAttribute("name"), List.of(flow), List.of(), List.of());
+        return new Flow.Activity.RepeatUntil(counterName, condition, scope, element, cx.fileName());
     }
 
     private static Flow.Activity.Assign parseAssign(ProcessContext cx, Element element) {
@@ -962,7 +1352,8 @@ public final class XmlToTibcoModelParser {
 
     private static Flow.Activity.Throw parseThrow(ProcessContext cx, Element element) {
         ActivityInputOutput result = getActivityInputOutput(element);
-        return new Flow.Activity.Throw(result.inputBindings(), result.targets(), element, cx.fileName());
+        String faultName = element.getAttribute("faultName");
+        return new Flow.Activity.Throw(faultName, result.inputBindings(), result.targets(), element, cx.fileName());
     }
 
     private static @NotNull ActivityInputOutput getActivityInputOutput(Element element) {
@@ -986,37 +1377,52 @@ public final class XmlToTibcoModelParser {
 
     }
 
-    private static Flow.Activity parseUnhandledActivity(ProcessContext cx, Element element, String reason) {
+    private static @NotNull Flow.Activity parseUnhandledActivity(ProcessContext cx, Element activity,
+                                                                 Element element, String reason) {
         Collection<Flow.Activity.Target> targets = new ArrayList<>();
         List<Flow.Activity.Source> sources = new ArrayList<>();
 
-        for (Element child : ElementIterable.of(element)) {
+        for (Element child : ElementIterable.of(activity)) {
             String tag = getTagNameWithoutNameSpace(child);
             switch (tag) {
                 case "targets" -> targets.addAll(parseTargets(child));
-                case "sources" -> sources.addAll(parseSources(child));
+                case "sources" -> ElementIterable.of(child).forEach(
+                        source -> sources.add(parseSourceKeepingLink(source)));
                 default -> {
                 }
             }
         }
 
-        return new Flow.Activity.UnhandledActivity(" FIXME: " + reason, sources, targets, element, cx.fileName());
+        return new Flow.Activity.UnhandledActivity(reason, sources, targets, element, cx.fileName());
+    }
+
+    // The transition condition may be what made the activity unparsable; the link itself must survive regardless.
+    private static @NotNull Flow.Activity.Source parseSourceKeepingLink(Element source) {
+        try {
+            return parseSource(source);
+        } catch (ParserException ex) {
+            return new Flow.Activity.Source(source.getAttribute("linkName"));
+        }
     }
 
     private static Flow.Activity.Reply parseReply(ProcessContext cx, Element element) {
         String name = element.getAttribute("name");
-        var operation = Method.from(
-                element.getAttribute("operation"));
         String partnerLink = element.getAttribute("partnerLink");
         String portType = element.getAttribute("portType");
         ActivityInputOutput result = getActivityInputOutput(element);
-        return new Flow.Activity.Reply(name, operation, partnerLink, portType, result.inputBindings,
-                result.targets, element, cx.fileName());
+        return new Flow.Activity.Reply(name, element.getAttribute("operation"), partnerLink, portType,
+                result.inputBindings, result.targets, element, cx.fileName());
     }
 
     private static Flow.Activity.Empty parseEmpty(ProcessContext cx, Element element) {
         String name = element.getAttribute("name");
-        return new Flow.Activity.Empty(name, element, cx.fileName());
+        Collection<Flow.Activity.Target> targets = ElementIterable.of(element).stream()
+                .filter(each -> getTagNameWithoutNameSpace(each).equals("targets"))
+                .map(XmlToTibcoModelParser::parseTargets).flatMap(Collection::stream).toList();
+        List<Flow.Activity.Source> sources = ElementIterable.of(element).stream()
+                .filter(each -> getTagNameWithoutNameSpace(each).equals("sources"))
+                .map(XmlToTibcoModelParser::parseSources).flatMap(Collection::stream).toList();
+        return new Flow.Activity.Empty(name, sources, targets, element, cx.fileName());
     }
 
     private static Flow.Activity.Pick parsePick(ProcessContext cx, Element element) {
@@ -1026,25 +1432,17 @@ public final class XmlToTibcoModelParser {
     }
 
     private static Flow.Activity.Pick.OnMessage parseOnMessage(ProcessContext cx, Element element) {
-        var operation = Method.from(
-                element.getAttribute("operation"));
         String partnerLink = element.getAttribute("partnerLink");
         String portType = element.getAttribute("portType");
         String variable = element.getAttribute("variable");
         Scope scope = parseScope(cx, getFirstChildWithTag(element, "scope"));
-        return new Flow.Activity.Pick.OnMessage(operation, partnerLink, portType, variable, scope, cx.fileName());
+        return new Flow.Activity.Pick.OnMessage(element.getAttribute("operation"), partnerLink, portType, variable,
+                scope, cx.fileName());
     }
 
     private static Flow.Activity.Invoke parseInvoke(ProcessContext cx, Element element) {
         String inputVariable = element.getAttribute("inputVariable");
         String outputVariable = element.getAttribute("outputVariable");
-        Method operation;
-        try {
-            operation = Method.from(element.getAttribute("operation"));
-        } catch (IllegalArgumentException ignored) {
-            // TODO: need to handle this properly, this happens for SOAP operations
-            operation = Method.POST;
-        }
         String partnerLink = element.getAttribute("partnerLink");
         List<Flow.Activity.InputBinding> inputBindings = new ArrayList<>();
         Collection<Flow.Activity.Target> targets = new ArrayList<>();
@@ -1062,13 +1460,13 @@ public final class XmlToTibcoModelParser {
                 }
                 case "sources" -> {
                     for (Element source : ElementIterable.of(each)) {
-                        sources.add(new Flow.Activity.Source(source.getAttribute("linkName")));
+                        sources.add(parseSource(source));
                     }
                 }
                 default -> throw new ParserException("Unsupported invoke element tag: " + tag, element);
             }
         }
-        return new Flow.Activity.Invoke(inputVariable, outputVariable, operation, partnerLink,
+        return new Flow.Activity.Invoke(inputVariable, outputVariable, element.getAttribute("operation"), partnerLink,
                 inputBindings, targets, sources, element, cx.fileName());
     }
 
@@ -1097,6 +1495,8 @@ public final class XmlToTibcoModelParser {
         String language = node.getAttribute("expressionLanguage");
         if (language.contains("xslt")) {
             return parseXSLTExpression(node);
+        } else if (language.contains("xpath")) {
+            return parseXPathExpressionNode(node);
         } else {
             throw new ParserException("Unsupported expression language: " + language, node);
         }
@@ -1109,27 +1509,27 @@ public final class XmlToTibcoModelParser {
         } else {
             expression = node.getTextContent();
         }
-        expression = unEscapeXml(expression);
+        expression = unEscapeXslt(expression);
         return new Flow.Activity.Expression.XSLT(expression);
     }
 
+    // The stylesheet is itself XML, so &quot; must stay an entity: decoding it would break attribute values
+    // and the XPath string literals inside them.
+    private static String unEscapeXslt(String escapedXslt) {
+        return escapedXslt.replace("&amp;", "&")
+                .replace("&apos;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&#xa;", "\n");
+    }
+
+    private static @NotNull Flow.Activity.Expression.XPath parseXPathExpressionNode(Element node) {
+        return new Flow.Activity.Expression.XPath(
+                node.hasAttribute("expression") ? node.getAttribute("expression") : node.getTextContent());
+    }
+
     private static String unEscapeXml(String escapedXml) {
-        // Process in specific order to avoid double processing issues
-        // First handle &amp; to avoid affecting other replacements
-        String result = escapedXml.replaceAll("&amp;", "&");
-
-        // Handle nested quotes: &quot; inside XML should become single quotes to avoid
-        // double-escaping
-        result = result.replaceAll("&quot;", "'");
-        result = result.replaceAll("&apos;", "'");
-
-        // Handle other XML entities
-        result = result.replaceAll("&lt;", "<");
-        result = result.replaceAll("&gt;", ">");
-
-        result = result.replaceAll("&#xa;", "\n");
-
-        return result;
+        return unEscapeXslt(escapedXml).replace("&quot;", "\"");
     }
 
     private static Flow.Activity parseExtensionActivity(ProcessContext cx, Element element) {
@@ -1222,7 +1622,7 @@ public final class XmlToTibcoModelParser {
         List<Flow.Activity.InputBinding> inputBindings = new ArrayList<>();
         Optional<Element> inputBindingElement = tryGetFirstChildWithTag(activity, "inputBindings");
         inputBindingElement.ifPresent(elem -> inputBindings.addAll(parseInputBindings(elem)));
-        Config config = parseActivityExtensionConfig(getFirstChildWithTag(activity, "config"));
+        Config config = parseActivityExtensionConfig(cx, getFirstChildWithTag(activity, "config"));
         return new Flow.Activity.ActivityExtension(name, inputVariable, outputVariable, targets,
                 sources, inputBindings, config, activity, cx.fileName());
     }
@@ -1239,24 +1639,240 @@ public final class XmlToTibcoModelParser {
         return new Flow.Activity.Target(each.getAttribute("linkName"));
     }
 
-    private static Config parseActivityExtensionConfig(
-            Element config) {
+    private static Config parseActivityExtensionConfig(ProcessContext cx, Element config) {
         Element activity = getFirstChildWithTag(config, "BWActivity");
         String activityTypeID = activity.getAttribute("activityTypeID");
         Config.ExtensionKind kind = Config.ExtensionKind.fromTypeId(activityTypeID);
         return switch (kind) {
             case END -> new Config.End();
             case FILE_WRITE -> new Config.FileWrite();
+            case FILE_RENAME -> parseFileRename(activity);
+            case LIST_FILES -> parseListFiles(activity);
+            case SFTP_RENAME_FILE -> new Config.SFTPRenameFile(parseSFTPConnection(activity));
+            case SFTP_DELETE_FILE -> new Config.SFTPDeleteFile(parseSFTPConnection(activity));
+            case SFTP_DIR -> parseSFTPDir(activity);
+            case SFTP_GET -> parseSFTPGet(activity);
+            case SFTP_PUT -> parseSFTPPut(activity);
+            case SAP_INVOKE -> parseSAPInvoke(cx, activity);
+            case JAVA_INVOKE -> parseJavaInvoke(activity);
+            case PARSE_DATA -> parseParseData(activity);
+            case RENDER_DATA -> parseRenderData(activity);
             case HTTP_SEND -> parseHTTPSend(activity);
+            case REST_INVOKE -> parseRestInvoke(activity);
             case JSON_RENDER -> parseJSONOperation(config, Config.ExtensionKind.JSON_RENDER);
             case JSON_PARSER -> parseJSONOperation(config, Config.ExtensionKind.JSON_PARSER);
             case LOG -> new Config.Log();
+            case PSG_LOG -> parsePsgLog(activity);
+            case PSG_EXCEPTION_LOG -> new Config.ExceptionLog();
+            case PSG_SET_AND_LOG -> parsePsgSetAndLog(activity);
             case RENDER_XML -> new Config.RenderXML();
+            case PARSE_XML -> parseXmlParseExtension(activity);
             case SEND_HTTP_RESPONSE -> parseSendHTTPResponse(config);
             case MAPPER -> new Config.Mapper();
+            case BW_ASSIGN -> new Config.BwAssign();
             case SQL -> parasSqlActivityExtension(config);
             case ACCUMULATE_END -> parseAccumulateEnd(activity);
         };
+    }
+
+    private static Config.@NotNull FileRename parseFileRename(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        return new Config.FileRename(Boolean.parseBoolean(value.getAttribute("overwrite")));
+    }
+  
+    private static Config.@NotNull ListFiles parseListFiles(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        String mode = value.hasAttribute("mode") ? value.getAttribute("mode") : "files-and-directories";
+        return new Config.ListFiles(InlineActivity.ListFilesActivity.Mode.from(mode));
+    }
+
+    private static Config.@NotNull SFTPDir parseSFTPDir(Element activity) {
+        return new Config.SFTPDir(parseSFTPConnection(activity),
+                Boolean.parseBoolean(activityConfigValue(activity).getAttribute("nlst")));
+    }
+
+    private static Config.@NotNull SFTPGet parseSFTPGet(Element activity) {
+        Element value = activityConfigValue(activity);
+        return new Config.SFTPGet(parseSFTPConnection(activity), Boolean.parseBoolean(value.getAttribute("binary")),
+                Boolean.parseBoolean(value.getAttribute("overwriteExistingFile")));
+    }
+
+    private static Config.@NotNull SFTPPut parseSFTPPut(Element activity) {
+        Element value = activityConfigValue(activity);
+        return new Config.SFTPPut(parseSFTPConnection(activity), Boolean.parseBoolean(value.getAttribute("binary")),
+                Boolean.parseBoolean(value.getAttribute("overwriteExistingFile")),
+                Boolean.parseBoolean(value.getAttribute("append")));
+    }
+
+    private static @NotNull String parseSFTPConnection(Element activity) {
+        return activityConfigValue(activity).getAttribute("sftpConnection");
+    }
+
+    private static @NotNull Element activityConfigValue(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        return getFirstChildWithTag(properties, "value");
+    }
+
+    // Only the default synchronous Request/Reply invocation is converted. A transactional call (sessionID chaining),
+    // tRFC/qRFC and dynamic connections are rejected here so the activity is reported as non-migratable.
+    private static Config.@NotNull SAPInvoke parseSAPInvoke(ProcessContext cx, Element activity) {
+        Element value = activityConfigValue(activity);
+        String sapConnection = value.getAttribute("connectionReference");
+        if (sapConnection.isEmpty()) {
+            throw new IllegalArgumentException("SAP Invoke RFC BAPI without an SAP Connection (dynamic connection) "
+                    + "is not supported");
+        }
+        if (isUnsupportedSapInvocation(value)) {
+            throw new IllegalArgumentException("SAP Invoke RFC BAPI is only supported for non-transactional "
+                    + "Request/Reply invocations");
+        }
+        String functionName = value.getAttribute("operation");
+        if (functionName.isEmpty()) {
+            throw new IllegalArgumentException("SAP Invoke RFC BAPI without an RFC/BAPI operation is not supported");
+        }
+        String schemaPath = value.getAttribute("schemaPath");
+        Optional<Element> schema = sapRfcSchema(cx, schemaPath);
+        if (schema.isEmpty()) {
+            cx.log(WARN, "Failed to read the SAP RFC schema '" + schemaPath + "' for " + functionName
+                    + ". All request parameters are passed as import parameters.");
+            return new Config.SAPInvoke(sapConnection, functionName, Set.of(), Set.of(), schemaPath, false);
+        }
+        Map<String, Boolean> requestParameters = sapRfcParameters(schema.get(), "RfcRequest");
+        Set<String> responseParameterNames = sapRfcParameters(schema.get(), "RfcResponse").keySet();
+        // SAP passes TABLES parameters in both directions, so the plug-in lists them under both RfcRequest and
+        // RfcResponse. CHANGING parameters also appear on both sides, which is why the table shape is checked too.
+        Set<String> tableParameters = new LinkedHashSet<>();
+        Set<String> importTableParameters = new LinkedHashSet<>();
+        requestParameters.forEach((name, tableShaped) -> {
+            if (tableShaped) {
+                (responseParameterNames.contains(name) ? tableParameters : importTableParameters).add(name);
+            }
+        });
+        return new Config.SAPInvoke(sapConnection, functionName, tableParameters, importTableParameters, schemaPath,
+                true);
+    }
+
+    // The invocation settings are not documented as attributes, so only attributes whose name points at one of them
+    // are inspected; values of unrelated attributes such as the operation name are ignored.
+    private static boolean isUnsupportedSapInvocation(Element value) {
+        NamedNodeMap attributes = value.getAttributes();
+        for (int i = 0; i < attributes.getLength(); i++) {
+            Node attribute = attributes.item(i);
+            String name = getTagNameWithoutNameSpace(attribute.getNodeName()).toLowerCase(Locale.ROOT);
+            String attributeValue = attribute.getNodeValue();
+            if ((name.equals("transactional") && Boolean.parseBoolean(attributeValue))
+                    || ((name.contains("protocol") || name.contains("invocation"))
+                    && attributeValue.toLowerCase(Locale.ROOT).contains("rfc"))
+                    || (name.contains("queue") && !attributeValue.isBlank())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // schemaPath starts with the BW project name, which does not have to match the project's folder name on disk.
+    private static @NotNull Optional<Element> sapRfcSchema(ProcessContext cx, String schemaPath) {
+        Path projectPath = Path.of(cx.projectPath());
+        List<Path> candidates = List.of(projectPath.resolve(schemaPath.replaceFirst("^/[^/]+/", "")),
+                projectPath.resolve("..").resolve(schemaPath.replaceFirst("^/", "")));
+        for (Path candidate : candidates) {
+            if (Files.isRegularFile(candidate)) {
+                try {
+                    return Optional.of(TibcoToBalConverter.parseXmlFile(candidate.toString()));
+                } catch (Exception e) {
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    // Maps each parameter of the RfcRequest/RfcResponse type to whether it is table shaped, i.e. a sequence of
+    // repeated <item> rows (the plug-in's sequence_lsqb_..._rsqb_ types).
+    private static @NotNull Map<String, Boolean> sapRfcParameters(Element schema, String rootElementName) {
+        Map<String, Boolean> parameters = new LinkedHashMap<>();
+        sapComplexType(schema, sapElementType(schema, rootElementName))
+                .flatMap(type -> tryGetFirstChildWithTag(type, "sequence"))
+                .ifPresent(sequence -> getChildrenWithTag(sequence, "element").forEach(element ->
+                        parameters.put(element.getAttribute("name"), sapComplexType(schema,
+                                getTagNameWithoutNameSpace(element.getAttribute("type")))
+                                .map(XmlToTibcoModelParser::isSapTableType)
+                                .orElse(false))));
+        return parameters;
+    }
+
+    private static boolean isSapTableType(Element complexType) {
+        List<Element> rows = tryGetFirstChildWithTag(complexType, "sequence")
+                .map(sequence -> getChildrenWithTag(sequence, "element").toList())
+                .orElse(List.of());
+        return rows.size() == 1 && rows.getFirst().getAttribute("name").equals("item")
+                && rows.getFirst().getAttribute("maxOccurs").equals("unbounded");
+    }
+
+    private static @NotNull String sapElementType(Element schema, String elementName) {
+        return getChildrenWithTag(schema, "element")
+                .filter(element -> element.getAttribute("name").equals(elementName))
+                .map(element -> getTagNameWithoutNameSpace(element.getAttribute("type")))
+                .findFirst()
+                .orElse("");
+    }
+
+    private static @NotNull Optional<Element> sapComplexType(Element schema, String typeName) {
+        return getChildrenWithTag(schema, "complexType")
+                .filter(type -> type.getAttribute("name").equals(typeName))
+                .findFirst();
+    }
+
+    private static Config.@NotNull JavaInvoke parseJavaInvoke(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        List<Config.JavaInvoke.Parameter> parameters = getChildrenWithTag(value, "methodParameter")
+                .map(parameter -> new Config.JavaInvoke.Parameter(parameter.getAttribute("paramName"),
+                        parameter.getAttribute("paramType")))
+                .toList();
+        return new Config.JavaInvoke(value.getAttribute("className"), value.getAttribute("methodName"),
+                Boolean.parseBoolean(value.getAttribute("isStaticMethod")),
+                parseOptionalAttribute(value, "methodReturn").orElse("void"), parameters);
+    }
+
+    private static Config.@NotNull ParseData parseParseData(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        try {
+            return new Config.ParseData(value.getAttribute("dataFormat"),
+                    Config.ParseData.InputType.from(value.getAttribute("inputType")),
+                    parseOptionalAttribute(value, "encoding").orElse("UTF-8"),
+                    Boolean.parseBoolean(value.getAttribute("skipBlankLines")),
+                    Boolean.parseBoolean(value.getAttribute("manuallySpecifiedStartRecord")),
+                    Boolean.parseBoolean(value.getAttribute("continueOnError")));
+        } catch (IllegalArgumentException ex) {
+            throw new ParserException(ex.getMessage(), value);
+        }
+    }
+
+    private static Config.@NotNull RenderData parseRenderData(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        return new Config.RenderData(value.getAttribute("dataFormat"));
+    }
+  
+    private static Config.@NotNull ParseXML parseXmlParseExtension(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        try {
+            return new Config.ParseXML(XmlInputStyle.from(value.getAttribute("inputStyle")));
+        } catch (IllegalArgumentException ex) {
+            throw new ParserException(ex.getMessage(), value);
+        }
     }
 
     private static Config.@NotNull SendHTTPResponse parseSendHTTPResponse(Element config) {
@@ -1333,6 +1949,33 @@ public final class XmlToTibcoModelParser {
         return new Config.HTTPSend(httpClientResource);
     }
 
+    private static Config.@NotNull RestInvoke parseRestInvoke(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element values = getFirstChildWithTag(properties, "value");
+        return new Config.RestInvoke(values.getAttribute("httpClientSR"),
+                parseOptionalAttribute(values, "httpMethod").orElse("GET"),
+                parseOptionalAttribute(values, "resourcePath"),
+                parseOptionalAttribute(values, "requestContentType").orElse("JSON"),
+                parseOptionalAttribute(values, "responseAcceptType").orElse("JSON"));
+    }
+
+    private static Config.PsgLog parsePsgLog(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        String level = value.getAttribute("Level");
+        return new Config.PsgLog(level.isBlank() ? "Info" : level);
+    }
+
+    private static Config.PsgSetAndLog parsePsgSetAndLog(Element activity) {
+        Element activityConfig = getFirstChildWithTag(activity, "activityConfig");
+        Element properties = getFirstChildWithTag(activityConfig, "properties");
+        Element value = getFirstChildWithTag(properties, "value");
+        String level = value.getAttribute("Level");
+        return new Config.PsgSetAndLog(level.isBlank() ? "Info" : level);
+    }
+
     private static Config.SQL parasSqlActivityExtension(
             Element config) {
         Element properties = getFirstChildWithTag(
@@ -1379,23 +2022,63 @@ public final class XmlToTibcoModelParser {
                 .map(XmlToTibcoModelParser::parseSource).toList();
 
         return new Flow.Activity.ReceiveEvent(createInstance, eventTimeout, variable, sources,
-                activity, cx.fileName());
+                parseTimerEventSource(activity), activity, cx.fileName());
+    }
+
+    private static @NotNull Optional<Flow.Activity.ReceiveEvent.TimerEventSource> parseTimerEventSource(
+            Element receiveEvent) {
+        Optional<Element> timerActivity = tryGetFirstChildWithTag(receiveEvent, "eventSource")
+                .flatMap(eventSource -> tryGetFirstChildWithTag(eventSource, "BWActivity"))
+                .filter(activity -> activity.getAttribute("activityTypeID").equals("bw.generalactivities.timer"));
+        if (timerActivity.isEmpty()) {
+            return Optional.empty();
+        }
+        Element timer = timerActivity.get();
+        Map<String, String> propertyBindings = new HashMap<>();
+        for (Element binding : ElementIterable.of(timer)) {
+            if (getTagNameWithoutNameSpace(binding).equals("attributeBindings")
+                    && !binding.getAttribute("processProperty").isEmpty()) {
+                propertyBindings.put(binding.getAttribute("eAttributeName"), binding.getAttribute("processProperty"));
+            }
+        }
+        Optional<Element> config = tryGetFirstChildWithTag(timer, "activityConfig")
+                .flatMap(activityConfig -> tryGetFirstChildWithTag(activityConfig, "properties"))
+                .flatMap(properties -> tryGetFirstChildWithTag(properties, "value"));
+        return Optional.of(new Flow.Activity.ReceiveEvent.TimerEventSource(receiveEvent.getAttribute("name"),
+                timerValue(config, propertyBindings, "startTime"), timerValue(config, propertyBindings, "timeInterval"),
+                config.map(value -> value.getAttribute("intervalUnit")).orElse(""),
+                config.map(value -> value.getAttribute("runOnce").equals("true")).orElse(false)));
+    }
+
+    private static @NotNull Optional<Flow.Activity.ReceiveEvent.TimerValue> timerValue(Optional<Element> config,
+            Map<String, String> propertyBindings, String attribute) {
+        if (propertyBindings.containsKey(attribute)) {
+            return Optional.of(new Flow.Activity.ReceiveEvent.TimerValue.ProcessProperty(
+                    propertyBindings.get(attribute)));
+        }
+        return config.map(value -> value.getAttribute(attribute))
+                .filter(value -> !value.isBlank())
+                .map(Flow.Activity.ReceiveEvent.TimerValue.Literal::new);
     }
 
     private static Flow.Activity.Source parseSource(Element element) {
         String linkName = element.getAttribute("linkName");
         Optional<Flow.Activity.Source.Predicate> predicate = tryGetFirstChildWithTag(element,
                 "transitionCondition").map(XmlToTibcoModelParser::parseCondition);
-        return new Flow.Activity.ReceiveEvent.Source(linkName, predicate);
+        return new Flow.Activity.Source(linkName, predicate,
+                tryGetAttributeIgnoringNamespace(element, "faultDetailsVar"),
+                tryGetAttributeIgnoringNamespace(element, "faultNameVar"));
     }
 
     private static Flow.Activity.Source.Predicate parseCondition(Element cond) {
         String body = cond.getTextContent();
         if (body.contains("##otherwise##")) {
             return new Flow.Activity.Source.Predicate.Else();
-        } else {
-            return parseXPath(cond);
         }
+        if (body.contains("##error##")) {
+            return new Flow.Activity.Source.Predicate.Error();
+        }
+        return parseXPath(cond);
     }
 
     private static Flow.Activity.Expression.XPath parseXPath(Element element) {
@@ -1633,7 +2316,11 @@ public final class XmlToTibcoModelParser {
                 String tag = getTagNameWithoutNameSpace(child);
                 String name = child.getAttribute("name");
                 if (tag.equals("complexType")) {
-                    complexTypes.put(name, new Type.Schema.SchemaXsdType(name, parseComplexType(child)));
+                    try {
+                        complexTypes.put(name, new Type.Schema.SchemaXsdType(name, parseComplexType(cx, child)));
+                    } catch (Exception ex) {
+                        cx.registerPartiallySupportedSchema(child);
+                    }
                 } else if (tag.equals("element")) {
                     String type = ConversionUtils.stripNamespace(child.getAttribute("type"));
                     aliases.put(name, type);

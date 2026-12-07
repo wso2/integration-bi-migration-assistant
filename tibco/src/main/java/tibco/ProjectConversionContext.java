@@ -20,26 +20,39 @@ package tibco;
 
 import common.BallerinaModel;
 import common.LoggingUtils;
+import org.jetbrains.annotations.NotNull;
 import tibco.converter.ConversionUtils;
 import tibco.model.Process;
 import tibco.model.Resource;
+import tibco.util.PathResolver;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 public final class ProjectConversionContext implements LoggingContext {
 
     private final String name;
-    private final List<TibcoToBalConverter.JavaDependencies> javaDependencies = new ArrayList<>();
+    private final Set<TibcoToBalConverter.JavaDependencies> javaDependencies = new LinkedHashSet<>();
+    private final SortedMap<String, SortedSet<String>> javaClassesByPackage = new TreeMap<>();
+    private TibcoToBalConverter.ModulePropertyDefaults modulePropertyDefaults =
+            TibcoToBalConverter.ModulePropertyDefaults.NONE;
     private final ConversionContext cx;
     private final Set<Resource> sharedResources = new HashSet<>();
     private final Set<Process> sharedProcesses = new HashSet<>();
     private final Set<Resource> resources = new HashSet<>();
-    private final Set<Process> processes = new HashSet<>();
+    // Keyed by path so that re-parsing the same project replaces its processes rather than
+    // registering a second, indistinguishable candidate for every lookup.
+    private final Map<String, Process> processes = new LinkedHashMap<>();
 
     public ProjectConversionContext(ConversionContext cx, String name) {
         this.cx = cx;
@@ -67,7 +80,7 @@ public final class ProjectConversionContext implements LoggingContext {
     }
 
     public List<TibcoToBalConverter.JavaDependencies> javaDependencies() {
-        return Collections.unmodifiableList(javaDependencies);
+        return List.copyOf(javaDependencies);
     }
 
     public boolean keepStructure() {
@@ -75,7 +88,32 @@ public final class ProjectConversionContext implements LoggingContext {
     }
 
     public void addJavaDependency(TibcoToBalConverter.JavaDependencies dependencies) {
-        javaDependencies.add(dependencies);
+        if (!javaDependencies.contains(dependencies)) {
+            javaDependencies.add(dependencies);
+        }
+    }
+
+    public void addJavaClassDependency(String className) {
+        int packageEnd = className.lastIndexOf('.');
+        String packageName = packageEnd < 0 ? "java-classes" : className.substring(0, packageEnd);
+        javaClassesByPackage.computeIfAbsent(packageName, ignored -> new TreeSet<>()).add(className);
+    }
+
+    public SortedMap<String, SortedSet<String>> javaClassesByPackage() {
+        return Collections.unmodifiableSortedMap(javaClassesByPackage);
+    }
+
+    public void setModulePropertyDefaults(TibcoToBalConverter.ModulePropertyDefaults modulePropertyDefaults) {
+        assert modulePropertyDefaults != null : "modulePropertyDefaults must not be null";
+        this.modulePropertyDefaults = modulePropertyDefaults;
+    }
+
+    public @NotNull Optional<String> modulePropertyDefault(String propName) {
+        return modulePropertyDefaults.resolved(propName);
+    }
+
+    public @NotNull Optional<String> defaultProfileValue(String propName) {
+        return Optional.ofNullable(modulePropertyDefaults.defaultProfile().get(propName));
     }
 
     public ConversionContext conversionContext() {
@@ -104,11 +142,23 @@ public final class ProjectConversionContext implements LoggingContext {
 
     public Optional<LookupResult> processFunction(String processName) {
         assert processName != null;
-        boolean localProcess = processes.stream().map(Process::name).anyMatch(name -> name.equals(processName));
-        if (localProcess) {
-            return Optional.of(new LookupResult(Optional.empty(), ConversionUtils.processFunctionName(processName)));
+        PathResolver.Resolution<Process> local =
+                PathResolver.resolve(processes.values(), Process::lookupPaths, processName);
+        if (local.match().isPresent()) {
+            return Optional.of(new LookupResult(Optional.empty(),
+                    ConversionUtils.processFunctionName(local.match().get())));
+        }
+        if (!local.ambiguousCandidates().isEmpty()) {
+            // Falling through to the global lookup would risk binding to another project's copy.
+            logAmbiguousProcess(processName, local.ambiguousCandidates());
+            return Optional.empty();
         }
         return conversionContext().processFunction(processName);
+    }
+
+    private void logAmbiguousProcess(String processName, List<Process> candidates) {
+        log(LoggingUtils.Level.WARN, "Ambiguous process reference '" + processName + "' in project " + name
+                + ". Candidates: " + candidates.stream().map(Process::path).toList());
     }
 
     public BallerinaModel.Import getImport() {
@@ -120,6 +170,6 @@ public final class ProjectConversionContext implements LoggingContext {
     }
 
     public void addProcess(Process process) {
-        processes.add(process);
+        processes.put(process.path(), process);
     }
 }

@@ -21,6 +21,8 @@ package tibco.converter;
 import common.BallerinaModel;
 import common.BallerinaModel.Expression;
 import common.BallerinaModel.Statement.VarDeclStatment;
+import common.BallerinaModel.TypeDesc.BuiltinType;
+import common.BallerinaModel.TypeDesc.RecordTypeDesc;
 import org.jetbrains.annotations.NotNull;
 import org.w3c.dom.Element;
 import tibco.model.Process;
@@ -32,6 +34,8 @@ import java.io.StringWriter;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Transformer;
@@ -105,11 +109,16 @@ public final class ConversionUtils {
 
     public static @NotNull String sanitizes(String name) {
         String sanitized = name.replaceAll("[^a-zA-Z0-9]", "_");
-        while (!Character.isAlphabetic(sanitized.charAt(0))) {
-            sanitized = sanitized.substring(1);
+        if (sanitized.isEmpty()) {
+            sanitized = "unnamed";
         }
+        int start = 0;
+        while (start < sanitized.length() && !Character.isAlphabetic(sanitized.charAt(start))) {
+            start++;
+        }
+        sanitized = start == sanitized.length() ? "'" + sanitized : sanitized.substring(start);
         if (isReserved(sanitized)) {
-            sanitized = "'" + name;
+            sanitized = "'" + sanitized;
         }
         return sanitized;
     }
@@ -118,19 +127,78 @@ public final class ConversionUtils {
         if (value == null) {
             return "";
         }
-        return value.replace("\"", "\\\"");
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
+    // A Ballerina string literal cannot hold a raw line break; other control characters are escaped too so the
+    // generated literal stays readable.
+    public static @NotNull String escapeStringLiteral(String value) {
+        StringBuilder escaped = new StringBuilder();
+        escapeString(value).codePoints().forEach(codePoint -> {
+            switch (codePoint) {
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (Character.isISOControl(codePoint) || codePoint == 0x2028 || codePoint == 0x2029) {
+                        escaped.append("\\u{").append(Integer.toHexString(codePoint).toUpperCase()).append('}');
+                    } else {
+                        escaped.appendCodePoint(codePoint);
+                    }
+                }
+            }
+        });
+        return escaped.toString();
+    }
+
+    // Ballerina's int is 64-bit, so a value beyond Java's int range is still a valid literal.
+    public static @NotNull Optional<Expression> intLiteral(String value) {
+        try {
+            return Optional.of(new Expression.BallerinaExpression(Long.toString(Long.parseLong(value.trim()))));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static final Set<String> BALLERINA_KEYWORDS = Set.of(
+            "any", "anydata", "as", "boolean", "break", "byte", "check", "checkpanic", "client", "const",
+            "continue", "decimal", "do", "else", "enum", "error", "fail", "false", "final", "float", "foreach",
+            "fork", "from", "function", "future", "handle", "if", "import", "in", "int", "is", "isolated",
+            "json", "let", "listener", "lock", "map", "match", "never", "new", "null", "object", "panic",
+            "private", "public", "readonly", "record", "remote", "resource", "retry", "return", "returns",
+            "select", "service", "start", "stream", "string", "table", "transaction", "trap", "true", "type",
+            "typedesc", "typeof", "var", "wait", "where", "while", "worker", "xml", "xmlns");
+
+    // Only `type` is escaped here because callers concatenate prefixes and suffixes onto the result, which would
+    // leave a quote in the middle of the identifier. Use getSanitizedUniqueIdentifier for standalone names.
     private static boolean isReserved(String name) {
         return name.equals("type");
     }
 
+    public static @NotNull String getSanitizedUniqueIdentifier(String name, Collection<String> allocatedNames) {
+        assert name != null : "name must not be null";
+        assert allocatedNames != null : "allocatedNames must not be null";
+        String base = sanitizes(name);
+        String candidate = BALLERINA_KEYWORDS.contains(base) ? "'" + base : base;
+        int suffix = 1;
+        while (allocatedNames.contains(candidate)) {
+            candidate = base + "_" + suffix;
+            suffix++;
+        }
+        return candidate;
+    }
+
     public static @NotNull String getSanitizedUniqueName(String name, Collection<String> allocatedNames) {
         String sanitized = sanitizes(name);
-        String nameToCheck = sanitized;
-        if (allocatedNames.contains(nameToCheck)) {
-            nameToCheck = sanitized + "_" + allocatedNames.size();
+        if (!allocatedNames.contains(sanitized)) {
+            return sanitized;
         }
+        String nameToCheck;
+        int suffix = 1;
+        do {
+            nameToCheck = sanitized + "_" + suffix;
+            suffix++;
+        } while (allocatedNames.contains(nameToCheck));
         return nameToCheck;
     }
 
@@ -167,7 +235,8 @@ public final class ConversionUtils {
     }
 
     private static Expression templateExpression(
-            Scope.Flow.Activity.Expression.XPath xPath, Expression.VariableReference context) {
+            Scope.Flow.Activity.Expression.XPath xPath, Expression.VariableReference context,
+            String getFromContextFn) {
         String xPathStr = xPath.expression();
         StringBuilder sb = new StringBuilder();
         char[] chars = xPathStr.toCharArray();
@@ -181,7 +250,7 @@ public final class ConversionUtils {
                     accum.append(chars[i]);
                     i++;
                 }
-                sb.append("${%s.get(\"%s\")}".formatted(context, accum));
+                sb.append("${%s(%s, \"%s\")}".formatted(getFromContextFn, context, accum));
             } else {
                 sb.append(chars[i]);
                 i++;
@@ -226,8 +295,18 @@ public final class ConversionUtils {
     static Expression xPath(ProcessContext cx, Expression value, Expression.VariableReference context,
                             Scope.Flow.Activity.Expression.XPath predicate) {
         String predicateTestFn = cx.getXPathFunction();
-        Expression xPathExpr = templateExpression(predicate, context);
-        return new Expression.FunctionCall(predicateTestFn, List.of(value, xPathExpr));
+        Expression xPathExpr = templateExpression(predicate, context, cx.getFromContextFn());
+        return new Expression.Check(new Expression.FunctionCall(predicateTestFn, List.of(value, xPathExpr)));
+    }
+
+    // Passes an explicit "boolean" typedesc argument to xmldata:transform instead of relying on
+    // inference from the surrounding context.
+    static @NotNull Expression xPathBoolean(ProcessContext cx, Expression value, Expression.VariableReference context,
+                            Scope.Flow.Activity.Expression.XPath predicate) {
+        String predicateTestFn = cx.getXPathFunction();
+        Expression xPathExpr = templateExpression(predicate, context, cx.getFromContextFn());
+        return new Expression.Check(new Expression.FunctionCall(predicateTestFn,
+                List.of(value, xPathExpr, new Expression.BallerinaExpression(BOOLEAN.toString()))));
     }
 
     public static @NotNull String baseName(String value) {
@@ -245,6 +324,23 @@ public final class ConversionUtils {
         }
         int lastDotIndex = baseFileName.lastIndexOf('.');
         return lastDotIndex > 0 ? baseFileName.substring(0, lastDotIndex) : baseFileName;
+    }
+
+    // TIBCO references a shared resource that lives in a subfolder using the folder-qualified
+    // form "<parentFolder>.<resourceBaseName>" (e.g. "DAS.JDBCConnectionResource" for
+    // Resources/DAS/JDBCConnectionResource.jdbcResource), not just the bare resource name.
+    // baseName must be resourceNameFromPath(path), passed in to avoid recomputing it.
+    public static @NotNull String qualifiedResourceNameFromPath(String path, String baseName) {
+        String[] parts = path.split("/");
+        int lastIndex = parts.length - 1;
+        while (lastIndex >= 0 && parts[lastIndex].isEmpty()) {
+            lastIndex--;
+        }
+        int parentIndex = lastIndex - 1;
+        if (parentIndex < 0 || parts[parentIndex].isEmpty()) {
+            return baseName;
+        }
+        return parts[parentIndex] + "." + baseName;
     }
 
     public static @NotNull String createSoapEnvelope(Expression.VariableReference body) {
@@ -281,6 +377,8 @@ public final class ConversionUtils {
                 new BallerinaModel.TypeDesc.TypeReference("jms:Message");
         static final BallerinaModel.TypeDesc.TypeReference JMS_TEXT_MESSAGE =
                 new BallerinaModel.TypeDesc.TypeReference("jms:TextMessage");
+        static final BallerinaModel.TypeDesc.TypeReference JMS_BYTES_MESSAGE =
+                new BallerinaModel.TypeDesc.TypeReference("jms:BytesMessage");
 
         static final BallerinaModel.TypeDesc HTTP_RESPONSE = typeFrom("http:Response");
 
@@ -302,12 +400,14 @@ public final class ConversionUtils {
 
     public static @NotNull BallerinaModel.TypeDesc.FunctionTypeDesc processFunctionType(ProcessContext cx) {
         return new BallerinaModel.TypeDesc.FunctionTypeDesc(
-                List.of(new BallerinaModel.Parameter("cx", cx.contextType())));
+                List.of(new BallerinaModel.Parameter("cx", cx.contextType())),
+                BallerinaModel.TypeDesc.UnionTypeDesc.of(NIL, BallerinaModel.TypeDesc.BuiltinType.ERROR));
     }
 
     public static @NotNull BallerinaModel.TypeDesc.FunctionTypeDesc scopeFnType(ProcessContext cx) {
         return new BallerinaModel.TypeDesc.FunctionTypeDesc(
-                List.of(new BallerinaModel.Parameter("cx", cx.contextType())));
+                List.of(new BallerinaModel.Parameter("cx", cx.contextType())),
+                BallerinaModel.TypeDesc.UnionTypeDesc.of(NIL, BallerinaModel.TypeDesc.BuiltinType.ERROR));
     }
 
     public static @NotNull Expression.FieldAccess getXMLResultFromContext(Expression.VariableReference context) {
@@ -323,7 +423,8 @@ public final class ConversionUtils {
     public static @NotNull BallerinaModel.TypeDesc.FunctionTypeDesc errorFlowFnType(ProcessContext cx) {
         return new BallerinaModel.TypeDesc.FunctionTypeDesc(
                 List.of(new BallerinaModel.Parameter("err", BallerinaModel.TypeDesc.BuiltinType.ERROR),
-                        new BallerinaModel.Parameter("cx", cx.contextType())));
+                        new BallerinaModel.Parameter("cx", cx.contextType())),
+                BallerinaModel.TypeDesc.UnionTypeDesc.of(NIL, BallerinaModel.TypeDesc.BuiltinType.ERROR));
     }
 
     public static @NotNull BallerinaModel.TypeDesc toTypeDesc(XSD xsd) {
@@ -337,13 +438,30 @@ public final class ConversionUtils {
         };
     }
 
+    public static boolean usesTimeType(XSD.XSDType type) {
+        return switch (type) {
+            case XSD.XSDType.BasicXSDType basicXSDType ->
+                    basicXSDType == XSD.XSDType.BasicXSDType.DATE || basicXSDType == XSD.XSDType.BasicXSDType.DATETIME;
+            case XSD.XSDType.ComplexType complexType ->
+                    complexType.body().elements().stream().anyMatch(each -> usesTimeType(each.type()));
+        };
+    }
+
     private static BallerinaModel.TypeDesc complexTypeToTD(XSD.XSDType.ComplexType complexType) {
         List<RecordTypeDesc.RecordField> fields = complexType.body().elements().stream()
-                .map(each ->
-                        new RecordTypeDesc.RecordField(each.name(), toTypeDesc(each.type()),
-                                each.minOccur().map(minOccurs -> minOccurs == 0).orElse(false))).toList();
+                .map(each -> new RecordTypeDesc.RecordField(
+                        common.ConversionUtils.convertToBalIdentifier(each.name()), toTypeDesc(each.type()),
+                        each.minOccur().map(minOccurs -> minOccurs == 0).orElse(false),
+                        Optional.empty(), Optional.empty(),
+                        each.type() == XSD.XSDType.BasicXSDType.ANY
+                                ? Optional.of("FIXME: unsupported XSD type, defaulted to anydata")
+                                : Optional.empty()))
+                .toList();
         return new RecordTypeDesc(fields);
     }
+
+    private static final BallerinaModel.TypeDesc TIME_DATE = new BallerinaModel.TypeDesc.TypeReference("time:Date");
+    private static final BallerinaModel.TypeDesc TIME_CIVIL = new BallerinaModel.TypeDesc.TypeReference("time:Civil");
 
     private static BallerinaModel.TypeDesc basicTypeToTD(XSD.XSDType.BasicXSDType basicXSDType) {
         return switch (basicXSDType) {
@@ -352,6 +470,9 @@ public final class ConversionUtils {
             case DECIMAL -> DECIMAL;
             case FLOAT, DOUBLE -> FLOAT;
             case BOOLEAN -> BOOLEAN;
+            case ANY -> ANYDATA;
+            case DATE -> TIME_DATE;
+            case DATETIME -> TIME_CIVIL;
         };
     }
 

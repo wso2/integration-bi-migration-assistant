@@ -3,7 +3,7 @@ import ballerina/http;
 public listener http:Listener MainConnection = new (9090, {host: "localhost"});
 
 service on MainConnection {
-    resource function 'default [string... path](xml input) returns xml {
+    resource function 'default [string... path](xml input) returns xml|error {
         map<SharedVariableContext> jobSharedVariables = {};
         xml inputVal = xml `<root>
     <item>
@@ -12,9 +12,8 @@ service on MainConnection {
 </root>`;
         map<xml> paramXML = {post: inputVal};
         Context cx = initContext(paramXML, jobSharedVariables);
-        start_Processes_Main_process(cx);
-        xml response = cx.result;
-        return response;
+        check start_Processes_Main_process(cx);
+        return cx.result;
     }
 }
 

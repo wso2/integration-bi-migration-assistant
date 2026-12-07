@@ -36,8 +36,10 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
+import static common.BallerinaModel.ModuleTypeDef;
 import static common.BallerinaModel.ModuleVar;
 import static common.ConversionUtils.exprFrom;
+import static common.ConversionUtils.typeFrom;
 import static mule.v4.converter.MELConverter.convertMELToBal;
 import static mule.v4.model.MuleModel.UnsupportedBlock;
 
@@ -45,6 +47,11 @@ import static mule.v4.model.MuleModel.UnsupportedBlock;
  * Utility class for converting mule configs.
  */
 public class ConversionUtils {
+
+    // A URI parameter placeholder of an http:request path, e.g. {id}. ${id} is a property placeholder instead.
+    private static final Pattern URI_PARAM_PATTERN = Pattern.compile("(?<!\\$)\\{([^{}]+)}");
+    // A URI parameter or a property placeholder of an http:request path segment, e.g. {id} or ${region}
+    private static final Pattern PATH_PLACEHOLDER_PATTERN = Pattern.compile("(\\$?)\\{([^{}]+)}");
 
     /**
      * Converts mule path to a Ballerina resource path.
@@ -102,30 +109,50 @@ public class ConversionUtils {
     /**
      * Converts mule http request path to a Ballerina client resource path.
      *
-     * @param ctx      mule to bal converter data
-     * @param basePath mule http request path
+     * @param ctx          mule to bal converter data
+     * @param basePath     mule http request path
+     * @param uriParamsVar variable of the {@code map<string>} holding the {@code http:uri-params} of the request,
+     *                     empty when the request has none
      * @return ballerina client resource path
      * @throws ScriptConversionException if MEL conversion fails
      */
-    public static String getBallerinaClientResourcePath(Context ctx, String basePath)
+    public static String getBallerinaClientResourcePath(Context ctx, String basePath, Optional<String> uriParamsVar)
             throws ScriptConversionException {
         List<String> list = new ArrayList<>();
         for (String segment : basePath.split("/")) {
             if (!segment.isEmpty()) {
-                list.add(processClientPathSegment(ctx, segment));
+                list.add(processClientPathSegment(ctx, segment, uriParamsVar));
             }
         }
         return list.isEmpty() ? "/" : "/" + String.join("/", list);
     }
 
-    private static String processClientPathSegment(Context ctx, String segment)
+    private static String processClientPathSegment(Context ctx, String segment, Optional<String> uriParamsVar)
             throws ScriptConversionException {
         if (segment.startsWith("#[") && segment.endsWith("]")) {
             // Handle MEL in url. e.g. /users/#[vars.userId]
             String balExpr = convertMELToBal(ctx, segment, false);
             return "[" + balExpr + "]";
         }
+        if (uriParamsVar.isPresent() && URI_PARAM_PATTERN.matcher(segment).find()) {
+            return "[" + uriParamsSegmentExpr(ctx, segment, uriParamsVar.get()) + "]";
+        }
         return ConversionUtils.convertToBalIdentifier(segment);
+    }
+
+    private static String uriParamsSegmentExpr(Context ctx, String segment, String uriParamsVar) {
+        Matcher uriParam = URI_PARAM_PATTERN.matcher(segment);
+        if (uriParam.matches()) {
+            return uriParamValue(uriParamsVar, uriParam.group(1));
+        }
+        return "string `%s`".formatted(PATH_PLACEHOLDER_PATTERN.matcher(segment).replaceAll(placeholder ->
+                Matcher.quoteReplacement("${%s}".formatted(placeholder.group(1).isEmpty()
+                        ? uriParamValue(uriParamsVar, placeholder.group(2))
+                        : processPropertyName(ctx, placeholder.group(2))))));
+    }
+
+    private static String uriParamValue(String uriParamsVar, String uriParamName) {
+        return "%s.get(\"%s\")".formatted(uriParamsVar, uriParamName);
     }
 
     public static void processExprCompContent(Context ctx, String convertedBalStmts) {
@@ -146,9 +173,8 @@ public class ConversionUtils {
             String varName = matcher.group(2);
             String varValue = matcher.group(3);
 
-            if ("vars".equals(varCategory) && !ctx.projectCtx.vars.containsKey(varName)) {
-                String inferredType = inferTypeFromBalExpr(varValue);
-                ctx.projectCtx.vars.put(varName, inferredType);
+            if ("vars".equals(varCategory)) {
+                ctx.projectCtx.declareVarWrite(varName, inferTypeFromBalExpr(varValue));
             }
         }
     }
@@ -186,46 +212,58 @@ public class ConversionUtils {
      * - `*` → `.*` (zero or more characters)
      * - `?` → `.` (single character)
      * - `**` → `.*` (recursive wildcard)
+     * - `{a,b}` → `(a|b)` (alternatives)
      * - `.` → `\.` (escape literal dots)
      * - Other special regex characters are escaped
      *
-     * @param globPattern the glob pattern (e.g., "*.csv", "file?.txt")
-     * @return regex pattern (e.g., ".*\\.csv", "file.\\.txt")
+     * @param globPattern the glob pattern (e.g., "*.csv", "file?.txt", "*.{htm,html}")
+     * @return regex pattern (e.g., ".*\\.csv", "file.\\.txt", ".*\\.(htm|html)")
      */
     public static String convertGlobToRegex(String globPattern) {
         if (globPattern == null || globPattern.isEmpty()) {
             return globPattern;
         }
 
-        // Step 1: Replace ** with a placeholder to handle it separately
-        String placeholder = "<<<DOUBLE_STAR>>>";
-        String result = globPattern.replace("**", placeholder);
+        StringBuilder regex = new StringBuilder();
+        boolean inAlternatives = false;
+        for (int i = 0; i < globPattern.length(); i++) {
+            char c = globPattern.charAt(i);
+            switch (c) {
+                case '*' -> {
+                    regex.append(".*");
+                    while (i + 1 < globPattern.length() && globPattern.charAt(i + 1) == '*') {
+                        i++;
+                    }
+                }
+                case '?' -> regex.append('.');
+                case '{' -> {
+                    if (!inAlternatives && globPattern.indexOf('}', i + 1) > i) {
+                        inAlternatives = true;
+                        regex.append('(');
+                    } else {
+                        regex.append("\\{");
+                    }
+                }
+                case '}' -> {
+                    if (inAlternatives) {
+                        inAlternatives = false;
+                        regex.append(')');
+                    } else {
+                        regex.append("\\}");
+                    }
+                }
+                case ',' -> regex.append(inAlternatives ? "|" : ",");
+                default -> appendEscapedRegexChar(regex, c);
+            }
+        }
+        return regex.toString();
+    }
 
-        // Step 2: Escape special regex characters except * and ?
-        // Characters that need escaping in regex: . + ( ) | ^ $ @ % [ ] { } \
-        result = result.replace("\\", "\\\\");  // Escape backslash first
-        result = result.replace(".", "\\.");
-        result = result.replace("+", "\\+");
-        result = result.replace("(", "\\(");
-        result = result.replace(")", "\\)");
-        result = result.replace("|", "\\|");
-        result = result.replace("^", "\\^");
-        result = result.replace("$", "\\$");
-        result = result.replace("@", "\\@");
-        result = result.replace("%", "\\%");
-        result = result.replace("[", "\\[");
-        result = result.replace("]", "\\]");
-        result = result.replace("{", "\\{");
-        result = result.replace("}", "\\}");
-
-        // Step 3: Convert glob wildcards to regex
-        result = result.replace("*", ".*");  // * → .*
-        result = result.replace("?", ".");   // ? → .
-
-        // Step 4: Replace placeholder with .*
-        result = result.replace(placeholder, ".*");
-
-        return result;
+    private static void appendEscapedRegexChar(StringBuilder regex, char c) {
+        if ("\\.+()|^$@%[]".indexOf(c) >= 0) {
+            regex.append('\\');
+        }
+        regex.append(c);
     }
 
     /**
@@ -239,6 +277,24 @@ public class ConversionUtils {
      */
     public static String convertToBalIdentifier(String varName) {
         return common.ConversionUtils.convertToBalIdentifier(varName);
+    }
+
+    /**
+     * Declares the distinct Ballerina error type that stands for a Mule error type, e.g. {@code APIKIT:BAD_REQUEST}
+     * becomes {@code APIKIT__BAD_REQUEST}, so that the errors flows raise and the error handlers that match them
+     * agree on the type.
+     *
+     * @param ctx           conversion context
+     * @param muleErrorType Mule error type
+     * @return name of the Ballerina error type
+     */
+    public static String declareErrorType(Context ctx, String muleErrorType) {
+        String typeName = convertToBalIdentifier(muleErrorType.trim().replace(":", "__"));
+        if (!ctx.projectCtx.typeDefExists(typeName)) {
+            ctx.currentFileCtx.balConstructs.typeDefs.put(typeName,
+                    new ModuleTypeDef(typeName, typeFrom("distinct error")));
+        }
+        return typeName;
     }
 
     public static String[] getAllowedMethods(String allowedMethods) {
@@ -440,12 +496,30 @@ public class ConversionUtils {
         }
     }
 
+    /**
+     * Builds the expression that reads a Mule variable, and declares the variable so that the Vars record has a
+     * field for it. Mule variables are optional fields of the Vars record, so they are read with {@code ?.}.
+     *
+     * @param ctx         conversion context
+     * @param muleVarName name of the variable in Mule
+     * @return Ballerina expression reading the variable
+     */
+    public static String readVar(Context ctx, String muleVarName) {
+        String varName = convertToBalIdentifier(muleVarName);
+        ctx.projectCtx.declareVarRead(varName);
+        return varFieldAccess(varName);
+    }
+
+    public static String varFieldAccess(String balVarName) {
+        return Constants.VARS_FIELD_ACCESS + "?." + balVarName;
+    }
+
     public static String inferTypeFromBalExpr(String balExpr) {
         switch (balExpr) {
             case Constants.ATTRIBUTES_FIELD_ACCESS + ".uriParams" -> {
                 return "map<string>";
             }
-            case Constants.ATTRIBUTES_FIELD_ACCESS + ".request.getQueryParams()" -> {
+            case Constants.HTTP_REQUEST_ACCESS + ".getQueryParams()" -> {
                 return "map<string[]>";
             }
             case "true", "false" -> {
@@ -461,8 +535,8 @@ public class ConversionUtils {
             return "int";
         } else if (balExpr.matches("-?\\d+\\.\\d+")) {
             return "decimal";
-        } else if (balExpr.startsWith(Constants.ATTRIBUTES_FIELD_ACCESS + ".request.getQueryParamValue(")) {
-            return "string";
+        } else if (balExpr.startsWith(Constants.HTTP_REQUEST_ACCESS + ".getQueryParamValue(")) {
+            return "string?";
         } else if (balExpr.startsWith(Constants.ATTRIBUTES_FIELD_ACCESS + ".uriParams.get(")) {
             return "string";
         } else {
@@ -511,7 +585,7 @@ public class ConversionUtils {
         return "\n\n" +
                 "// TODO: %s\n".formatted(todoDescription) +
                 "// ------------------------------------------------------------------------\n" +
-                (details != null ? "// %s\n".formatted(details.strip()) +
+                (details != null ? convertToAComment(details.strip()) +
                         "// ------------------------------------------------------------------------\n" : "") +
                 convertToAComment(inputToBeDump.stripIndent()) +
                 "// ------------------------------------------------------------------------\n\n";
