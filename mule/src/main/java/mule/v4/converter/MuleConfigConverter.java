@@ -780,6 +780,8 @@ public class MuleConfigConverter {
 
     private static WorkerStatementResult convertHttpRequest(Context ctx, HttpRequest httpRequest) {
         List<Statement> stmts = new ArrayList<>();
+        ctx.addImport(Constants.HTTP_MODULE_IMPORT);
+        ctx.httpRequestResponseVar = Optional.empty();
         boolean isConfigurablePath = httpRequest.path().startsWith("${");
         String path;
         if (isConfigurablePath) {
@@ -826,6 +828,7 @@ public class MuleConfigConverter {
 
         String clientResultVar = String.format(Constants.VAR_CLIENT_RESULT_TEMPLATE,
                 ctx.projectCtx.counters.clientResultVarCount++);
+        ctx.httpRequestResponseVar = Optional.of(clientResultVar);
 
         if (isConfigurablePath) {
             String pathRepr = buildPathRepresentation(httpRequest.uriParamsScript());

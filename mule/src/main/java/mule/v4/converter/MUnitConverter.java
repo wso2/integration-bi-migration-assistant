@@ -37,6 +37,7 @@ import mule.v4.Constants;
 import mule.v4.Context;
 import mule.v4.ConversionUtils;
 import mule.v4.model.MUnitModelV4.MuleProcessorRef;
+import mule.v4.model.MuleModel.HttpRequest;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -44,7 +45,9 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static common.ConversionUtils.stmtFrom;
 
@@ -60,6 +63,10 @@ public class MUnitConverter {
             "MUNIT ASSERT-THAT — MANUAL CONVERSION MAY BE REQUIRED.";
     private static final String TODO_UNSUPPORTED_DESC =
             "UNSUPPORTED MUNIT BLOCK ENCOUNTERED. MANUAL CONVERSION REQUIRED.";
+    private static final String ATTRIBUTES_STATUS_CODE = "attributes.statusCode";
+    private static final Pattern CONTEXT_REFERENCE_PATTERN =
+            Pattern.compile("\\b" + Constants.CONTEXT_REFERENCE + "\\b");
+    private static final Pattern STRING_LITERAL_PATTERN = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
 
     @NotNull
     public static TextDocument convertTestSuite(Context ctx, String balFileName, TestSuite testSuite) {
@@ -101,6 +108,7 @@ public class MUnitConverter {
 
     private static String buildTestFunction(Context ctx, Set<Import> imports, Set<String> functionNames,
                                             MUnitTest test) {
+        resetAttributesOrigin(ctx);
         List<String> bodyLines = new ArrayList<>();
 
         if (!test.description().isEmpty()) {
@@ -123,6 +131,7 @@ public class MUnitConverter {
             bodyLines.add("    // Validation (Assert)");
             bodyLines.addAll(convertMUnitRecordsToLines(ctx, imports, test.validation()));
         }
+        declareContextIfUsed(ctx, bodyLines);
 
         StringBuilder sb = new StringBuilder();
         sb.append("@test:Config {}\n");
@@ -137,7 +146,9 @@ public class MUnitConverter {
 
     private static String buildAnnotatedFunction(Context ctx, Set<Import> imports, Set<String> functionNames,
                                                  LifecycleBlock block, String annotation) {
+        resetAttributesOrigin(ctx);
         List<String> bodyLines = convertMUnitRecordsToLines(ctx, imports, block.processors());
+        declareContextIfUsed(ctx, bodyLines);
         String funcName = uniqueFunctionName(block.name(),
                 common.ConversionUtils.lowerFirst(annotation.substring(TEST_ANNOTATION_PREFIX.length())),
                 functionNames);
@@ -150,6 +161,25 @@ public class MUnitConverter {
         }
         sb.append("}");
         return sb.toString();
+    }
+
+    // Each test function starts a new Mule event, so attributes set by an earlier test's request do not carry over
+    private static void resetAttributesOrigin(Context ctx) {
+        ctx.attributesOrigin = Context.AttributesOrigin.UNKNOWN;
+        ctx.httpRequestResponseVar = Optional.empty();
+    }
+
+    // A test function has no Context parameter, so the converted processors and assertions need a local one; the
+    // Attributes record has only optional and defaulted fields, so an empty one satisfies its required field.
+    private static void declareContextIfUsed(Context ctx, List<String> bodyLines) {
+        if (bodyLines.stream()
+                .filter(line -> !line.trim().startsWith("//"))
+                .noneMatch(line -> CONTEXT_REFERENCE_PATTERN.matcher(
+                        STRING_LITERAL_PATTERN.matcher(line).replaceAll("")).find())) {
+            return;
+        }
+        bodyLines.addFirst("    %s %s = %s;".formatted(Constants.CONTEXT_RECORD_TYPE, Constants.CONTEXT_REFERENCE,
+                ctx.projectCtx.attributes.isEmpty() ? "{}" : "{%s: {}}".formatted(Constants.ATTRIBUTES_REF)));
     }
 
     // Names that differ only in punctuation or in the case of their first letter map to the same identifier, and a
@@ -252,7 +282,8 @@ public class MUnitConverter {
         }
         if (assertThat.is().contains("equalTo(")) {
             String innerValue = extractMatcherArgument(assertThat.is(), "equalTo");
-            String converted = convertMUnitExpression(ctx, innerValue);
+            String converted = innerValue.startsWith("#[") ? convertMUnitExpression(ctx, innerValue)
+                    : convertInnerExpression(ctx, innerValue);
             return List.of(stmtFrom("test:assertEquals(%s, %s);".formatted(expression, converted)));
         }
         if (assertThat.is().equals("true")) {
@@ -316,7 +347,14 @@ public class MUnitConverter {
     }
 
     private static List<Statement> convertMuleProcessor(Context ctx, MuleProcessorRef processorRef) {
-        return MuleConfigConverter.convertTopLevelMuleBlocks(ctx, List.of(processorRef.muleRecord()));
+        List<Statement> statements =
+                MuleConfigConverter.convertTopLevelMuleBlocks(ctx, List.of(processorRef.muleRecord()));
+        // Only a request that is itself a step of the test binds its response in the test function's scope; one
+        // nested in a scope, or any later step such as a flow-ref, leaves attributes the test cannot name
+        if (!(processorRef.muleRecord() instanceof HttpRequest)) {
+            ctx.httpRequestResponseVar = Optional.empty();
+        }
+        return statements;
     }
 
     private static List<Statement> convertUnsupportedMUnitBlock(UnsupportedMUnitBlock unsupported) {
@@ -345,10 +383,14 @@ public class MUnitConverter {
         if (inner.startsWith("vars.") || inner.startsWith("vars[")) {
             return Constants.VARS_FIELD_ACCESS + inner.substring("vars".length());
         }
+        if (inner.equals(ATTRIBUTES_STATUS_CODE) && ctx.attributesOrigin == Context.AttributesOrigin.HTTP_REQUEST
+                && ctx.httpRequestResponseVar.isPresent()) {
+            return ctx.httpRequestResponseVar.get() + ".statusCode";
+        }
         if (inner.startsWith("attributes.")) {
             return Constants.ATTRIBUTES_FIELD_ACCESS + inner.substring("attributes".length());
         }
-        if (inner.startsWith("'")) {
+        if (isSingleQuotedLiteral(inner)) {
             return "\"" + escapeBalString(inner.substring(1, inner.length() - 1)) + "\"";
         }
         String trimmed = inner.trim();
@@ -359,10 +401,15 @@ public class MUnitConverter {
             return trimmed;
         }
         try {
-            return ConversionUtils.convertMuleExprToBal(ctx, inner);
+            // Unwrapped text is read as a string template, so the expression goes back inside #[...]
+            return ConversionUtils.convertMuleExprToBal(ctx, "#[" + inner + "]");
         } catch (ScriptConversionException e) {
             return "/* TODO: convert expression: " + inner + " */ ()";
         }
+    }
+
+    private static boolean isSingleQuotedLiteral(String expr) {
+        return expr.length() >= 2 && expr.startsWith("'") && expr.indexOf('\'', 1) == expr.length() - 1;
     }
 
     private static boolean isLiteralValue(String expr) {
