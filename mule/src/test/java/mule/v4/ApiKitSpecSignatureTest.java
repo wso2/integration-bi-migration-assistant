@@ -86,6 +86,25 @@ public class ApiKitSpecSignatureTest {
                 """);
     }
 
+    @Test
+    public void testRejectsUnservableAccept() {
+        assertContains("""
+                http:Request request) returns http:Response|error {
+                        if !isAcceptable(request, ["application/json"]) {
+                            return error APIKIT__NOT_ACCEPTABLE("APIKIT:NOT_ACCEPTABLE");
+                        }
+                        Context ctx = {attributes: {request, response: new, uriParams: {orderId}}};
+                        log:printInfo(string `Fetching order""");
+    }
+
+    @Test
+    public void testSkipsAcceptCheckWithoutSpec() {
+        assertContains("""
+                resource function delete api/orders/[string orderId](http:Request request) \
+                returns http:Response|error {
+                        Context ctx = {""");
+    }
+
     private void assertContains(String expected) {
         Assert.assertTrue(mainBal.contains(expected), "Missing: " + expected + "\nin:\n" + mainBal);
     }

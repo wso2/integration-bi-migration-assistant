@@ -25,6 +25,7 @@
             <class name="mule.common.report.ApiContractReportTest"/>
             <class name="mule.v4.SpecResourceSignatureTest"/>
             <class name="mule.v4.ApiKitSpecSignatureTest"/>
+            <class name="mule.v4.ApiKitDisabledValidationsTest"/>
             <class name="mule.common.ProjectPropertiesTest"/>
             <class name="mule.common.apispec.ApiTypeGeneratorTest"/>
             <class name="mule.v4.ApiSpecTypesContextTest"/>

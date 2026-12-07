@@ -26,6 +26,9 @@ service http:InterceptableService / on http\-listener\-config {
     }
 
     resource function get api/orders/[string orderId](boolean? expand, @http:Header MarketId marketId, @http:Header {name: "x-correlation-id"} string? xCorrelationId, http:Request request) returns http:Response|error {
+        if !isAcceptable(request, ["application/json"]) {
+            return error APIKIT__NOT_ACCEPTABLE("APIKIT:NOT_ACCEPTABLE");
+        }
         Context ctx = {attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Fetching order ${ctx.attributes.uriParams.get("orderId").toString()}`);
 
@@ -49,6 +52,9 @@ service http:InterceptableService / on http\-listener\-config {
     }
 
     resource function post api/orders(@http:Payload Order payload, http:Request request) returns http:Response|error {
+        if !isAcceptable(request, ["application/json"]) {
+            return error APIKIT__NOT_ACCEPTABLE("APIKIT:NOT_ACCEPTABLE");
+        }
         Context ctx = {payload, attributes: {request, response: new}};
         log:printInfo(string `Creating order ${ctx.payload.toString()}`);
         ctx.vars.httpStatus = "201";
@@ -69,6 +75,9 @@ service http:InterceptableService / on http\-listener\-config {
     }
 
     resource function put api/orders/[string orderId](@http:Payload PriorityOrder payload, http:Request request) returns http:Response|error {
+        if !isAcceptable(request, ["application/json"]) {
+            return error APIKIT__NOT_ACCEPTABLE("APIKIT:NOT_ACCEPTABLE");
+        }
         Context ctx = {payload, attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Replacing order ${ctx.attributes.uriParams.get("orderId").toString()}`);
         ctx.vars.httpStatus = "202";
@@ -89,6 +98,9 @@ service http:InterceptableService / on http\-listener\-config {
     }
 
     resource function post api/orders/[string orderId]/notes(@http:Header {name: "client_id"} string clientId, @http:Header {name: "client_secret"} string clientSecret, @http:Payload Note payload, http:Request request) returns http:Response|error {
+        if !isAcceptable(request, ["application/json"]) {
+            return error APIKIT__NOT_ACCEPTABLE("APIKIT:NOT_ACCEPTABLE");
+        }
         Context ctx = {payload, attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Adding note ${ctx.payload.toString()}`);
         ctx.vars.httpStatus = "201";

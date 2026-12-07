@@ -7,6 +7,8 @@ public type APIKIT__NOT_IMPLEMENTED distinct error;
 
 public type APIKIT__BAD_REQUEST distinct error;
 
+public type APIKIT__NOT_ACCEPTABLE distinct error;
+
 public type Vars record {|
     json outboundHeaders?;
     string httpStatus?;
