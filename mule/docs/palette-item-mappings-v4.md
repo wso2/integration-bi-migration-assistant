@@ -258,6 +258,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload5;
             http:Response response = <http:Response>ctx.attributes.response;
             response.statusCode = 500;
+        } else {
+            panic err;
         }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -1681,14 +1683,22 @@ service class MuleResponseErrorInterceptor0 {
 
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
-        // on-error-propagate
-        ctx.vars.httpStatus = "404";
+        // TODO: if conditions may require some manual adjustments
+        if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
 
-        // set payload
-        anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
-        ctx.payload = payload0;
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.statusCode = 500;
+            // on-error-propagate
+
+            ctx.vars.httpStatus = "404";
+
+            // set payload
+
+            anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
+            ctx.payload = payload0;
+            http:Response response = <http:Response>ctx.attributes.response;
+            response.statusCode = 500;
+        } else {
+            panic err;
+        }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
@@ -1863,14 +1873,22 @@ service class MuleResponseErrorInterceptor0 {
 
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
-        // on-error-propagate
-        ctx.vars.httpStatus = "404";
+        // TODO: if conditions may require some manual adjustments
+        if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
 
-        // set payload
-        anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
-        ctx.payload = payload0;
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.statusCode = 500;
+            // on-error-propagate
+
+            ctx.vars.httpStatus = "404";
+
+            // set payload
+
+            anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
+            ctx.payload = payload0;
+            http:Response response = <http:Response>ctx.attributes.response;
+            response.statusCode = 500;
+        } else {
+            panic err;
+        }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
@@ -3096,6 +3114,8 @@ public function my_error_handler(Context ctx, error err) {
         log:printError("Trace: " + err.stackTrace().toString());
 
         log:printInfo("xxx: last error catch");
+    } else {
+        panic err;
     }
 }
 
@@ -8751,6 +8771,169 @@ public function demoFlow(Context ctx) {
 
 ```
 
+- ### On Error Continue With Http Error Type List
+
+**Input (on_error_continue_with_http_error_type_list.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+    <http:request-config name="http_request_config" doc:name="HTTP Request configuration">
+        <http:request-connection host="localhost" port="8081" />
+    </http:request-config>
+    <flow name="demoFlow">
+        <http:request method="GET" doc:name="Request" config-ref="http_request_config" path="/orders"/>
+        <error-handler>
+            <on-error-continue type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:SERVICE_UNAVAILABLE">
+                <set-variable variableName="httpStatus" value="503"/>
+            </on-error-continue>
+            <on-error-continue>
+                <set-variable variableName="httpStatus" value="500"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_continue_with_http_error_type_list.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string httpStatus?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public type HTTP__CONNECTIVITY distinct error;
+
+public type HTTP__TIMEOUT distinct error;
+
+public type HTTP__SERVICE_UNAVAILABLE distinct error;
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // http client request
+        http:Client http_request_config = check new ("localhost:8081");
+        http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        ctx.payload = check clientResult0.getJsonPayload();
+    } on fail error err {
+        // TODO: if conditions may require some manual adjustments
+        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError|HTTP__TIMEOUT|http:IdleTimeoutError|HTTP__SERVICE_UNAVAILABLE {
+
+            // TODO: nothing in the converted code raises HTTP:SERVICE_UNAVAILABLE; for a status error, check the http:Response status code instead
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "500";
+        }
+    }
+}
+
+```
+
+- ### On Error Continue With Http Error Types
+
+**Input (on_error_continue_with_http_error_types.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+    <http:request-config name="http_request_config" doc:name="HTTP Request configuration">
+        <http:request-connection host="localhost" port="8081" />
+    </http:request-config>
+    <flow name="demoFlow">
+        <http:request method="GET" doc:name="Request" config-ref="http_request_config" path="/orders"/>
+        <error-handler>
+            <on-error-continue type="HTTP:CONNECTIVITY">
+                <set-variable variableName="httpStatus" value="503"/>
+            </on-error-continue>
+            <on-error-continue type="HTTP:TIMEOUT">
+                <set-variable variableName="httpStatus" value="504"/>
+            </on-error-continue>
+            <on-error-continue type="HTTP:NOT_FOUND">
+                <set-variable variableName="httpStatus" value="404"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_continue_with_http_error_types.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string httpStatus?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public type HTTP__CONNECTIVITY distinct error;
+
+public type HTTP__TIMEOUT distinct error;
+
+public type HTTP__NOT_FOUND distinct error;
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // http client request
+        http:Client http_request_config = check new ("localhost:8081");
+        http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        ctx.payload = check clientResult0.getJsonPayload();
+    } on fail error err {
+        // TODO: if conditions may require some manual adjustments
+        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else if err is HTTP__TIMEOUT|http:IdleTimeoutError {
+            // on-error-continue
+            ctx.vars.httpStatus = "504";
+        } else if err is HTTP__NOT_FOUND {
+            // TODO: nothing in the converted code raises HTTP:NOT_FOUND; for a status error, check the http:Response status code instead
+            // on-error-continue
+            ctx.vars.httpStatus = "404";
+        } else {
+            panic err;
+        }
+    }
+}
+
+```
+
 - ### On Error Continue With Http Listener Source
 
 **Input (on_error_continue_with_http_listener_source.xml):**
@@ -8826,6 +9009,73 @@ service /mule4 on listener_config {
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
+    }
+}
+
+```
+
+- ### On Error Continue With Single Http Error Type
+
+**Input (on_error_continue_with_single_http_error_type.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+    <http:request-config name="http_request_config" doc:name="HTTP Request configuration">
+        <http:request-connection host="localhost" port="8081" />
+    </http:request-config>
+    <flow name="demoFlow">
+        <http:request method="GET" doc:name="Request" config-ref="http_request_config" path="/orders"/>
+        <error-handler>
+            <on-error-continue type="HTTP:CONNECTIVITY">
+                <set-variable variableName="httpStatus" value="503"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_continue_with_single_http_error_type.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string httpStatus?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public type HTTP__CONNECTIVITY distinct error;
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // http client request
+        http:Client http_request_config = check new ("localhost:8081");
+        http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        ctx.payload = check clientResult0.getJsonPayload();
+    } on fail error err {
+        // TODO: if conditions may require some manual adjustments
+        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else {
+            panic err;
+        }
     }
 }
 

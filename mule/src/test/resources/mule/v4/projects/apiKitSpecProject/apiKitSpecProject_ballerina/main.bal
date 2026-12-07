@@ -157,6 +157,8 @@ service class MuleResponseErrorInterceptor0 {
             string payload2 = "{\"message\": \"Not Implemented\"}";
             ctx.payload = payload2;
             ctx.vars.httpStatus = "501";
+        } else {
+            panic err;
         }
 
         // set payload

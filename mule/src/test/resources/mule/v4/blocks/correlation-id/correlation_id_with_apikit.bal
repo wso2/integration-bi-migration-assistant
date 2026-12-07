@@ -74,14 +74,22 @@ service class MuleResponseErrorInterceptor0 {
 
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
-        // on-error-propagate
-        ctx.vars.httpStatus = "404";
+        // TODO: if conditions may require some manual adjustments
+        if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
 
-        // set payload
-        anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
-        ctx.payload = payload0;
-        http:Response response = <http:Response>ctx.attributes.response;
-        response.statusCode = 500;
+            // on-error-propagate
+
+            ctx.vars.httpStatus = "404";
+
+            // set payload
+
+            anydata payload0 = {"message": "Resource not found", correlationId: ctx.correlationId};
+            ctx.payload = payload0;
+            http:Response response = <http:Response>ctx.attributes.response;
+            response.statusCode = 500;
+        } else {
+            panic err;
+        }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
