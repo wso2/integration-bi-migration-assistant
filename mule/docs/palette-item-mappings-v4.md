@@ -8422,6 +8422,138 @@ service "mq_config" on mq_config {
 
 ## Munit
 
+- ### Munit Http Request
+
+**Input (munit_http_request.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+    <munit:config name="get-order-test"/>
+
+    <http:request-config name="munit-http-request-configuration">
+        <http:request-connection host="localhost" port="8081"/>
+    </http:request-config>
+
+    <munit:test name="get-order-success-test">
+        <munit:execution>
+            <http:request method="GET" config-ref="munit-http-request-configuration" path="/orders/1"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="request-in-try-test">
+        <munit:execution>
+            <try>
+                <http:request method="GET" config-ref="munit-http-request-configuration" path="/orders/2"/>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="request-then-flow-ref-test">
+        <munit:execution>
+            <http:request method="GET" config-ref="munit-http-request-configuration" path="/orders/3"/>
+            <flow-ref name="callBackend"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="quoted-matcher-test">
+        <munit:execution>
+            <munit:set-event payload="#['ab']"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('a' ++ 'b')]"/>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(')]"/>
+            <munit-tools:assert-that expression="#[payload.code ++ 'x']" is="#[MunitTools::equalTo({code: payload.code})]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="ctx-only-in-message-test">
+        <munit:validation>
+            <munit-tools:fail message="ctx not initialised"/>
+        </munit:validation>
+    </munit:test>
+</mule>
+
+```
+**Output (munit_http_request.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/test;
+
+@test:Config {}
+function getOrderSuccessTest() returns error? {
+    Context ctx = {attributes: {}};
+    // Execution (Act)
+    // http client request
+    http:Client munit\-http\-request\-configuration = check new ("localhost:8081");
+    http:Response clientResult0 = check munit\-http\-request\-configuration->/orders/'1.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    ctx.payload = check clientResult0.getJsonPayload();
+    // Validation (Assert)
+    test:assertEquals(clientResult0.statusCode, 200);
+}
+
+@test:Config {}
+function requestInTryTest() returns error? {
+    Context ctx = {attributes: {}};
+    // Execution (Act)
+    // http client request
+    http:Client munit\-http\-request\-configuration = check new ("localhost:8081");
+    http:Response clientResult1 = check munit\-http\-request\-configuration->/orders/'2.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    ctx.payload = check clientResult1.getJsonPayload();
+    // Validation (Assert)
+    test:assertEquals(ctx.attributes.statusCode, 200);
+}
+
+@test:Config {}
+function requestThenFlowRefTest() returns error? {
+    Context ctx = {attributes: {}};
+    // Execution (Act)
+    // http client request
+    http:Client munit\-http\-request\-configuration = check new ("localhost:8081");
+    http:Response clientResult2 = check munit\-http\-request\-configuration->/orders/'3.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    ctx.payload = check clientResult2.getJsonPayload();
+    // TODO: failed to find flow callBackend
+    callBackend(ctx);
+    // Validation (Assert)
+    test:assertEquals(ctx.attributes.statusCode, 404);
+}
+
+@test:Config {}
+function quotedMatcherTest() returns error? {
+    Context ctx = {attributes: {}};
+    // Execution (Act)
+    ctx.payload = "ab";
+    // Validation (Assert)
+    test:assertEquals(ctx.payload, "a" + "b");
+    test:assertEquals(ctx.payload, "");
+    test:assertEquals(ctx.payload.code + "x", {code: ctx.payload.code});
+}
+
+@test:Config {}
+function ctxOnlyInMessageTest() returns error? {
+    // Validation (Assert)
+    test:assertFail("ctx not initialised");
+}
+
+```
+
 - ### Sample Munit Test
 
 **Input (sample_munit_test.xml):**
@@ -8503,6 +8635,7 @@ function afterSuiteCleanup() returns error? {
 
 @test:Config {}
 function testSimpleAssertEquals() returns error? {
+    Context ctx = {};
     // Test: Test with simple assert equals
     // Execution (Act)
     // set payload
@@ -8514,6 +8647,7 @@ function testSimpleAssertEquals() returns error? {
 
 @test:Config {}
 function testWithMock() returns error? {
+    Context ctx = {};
     // Test: Test with mock-when
     // Behavior (Setup)
     // TODO: MUNIT MOCK — MANUAL CONVERSION REQUIRED.

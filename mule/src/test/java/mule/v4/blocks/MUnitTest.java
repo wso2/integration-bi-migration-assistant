@@ -24,6 +24,7 @@ import mule.common.MUnitModel.TestSuite;
 import mule.common.MigrationMetrics;
 import mule.common.MuleLogger;
 import mule.common.MuleXMLNavigator;
+import mule.v4.Constants;
 import mule.v4.Context;
 import mule.v4.converter.MUnitConverter;
 import mule.v4.dataweave.converter.DWConstruct;
@@ -135,6 +136,36 @@ public class MUnitTest {
             Assert.assertTrue(balCode.contains("function " + funcName + "() returns error?"), balCode);
         }
         Assert.assertFalse(balCode.contains("function ()"), balCode);
+    }
+
+    @Test
+    public void testMUnitHttpRequestConversion() {
+        String xmlPath = MULE_RESOURCE_DIR.resolve("munit/munit_http_request.xml").toString();
+
+        Context ctx = new Context(List.of(), List.of(), new MuleLogger(false));
+        ctx.projectCtx.attributes.put(Constants.HTTP_RESPONSE_REF, Constants.HTTP_RESPONSE_TYPE);
+        MuleXMLNavigator navigator = new MuleXMLNavigator(
+                new MigrationMetrics<DWConstruct>(), mule.v4.model.MuleXMLTag::isCompatible);
+        TestSuite testSuite = MUnitConfigReader.readMUnitTestSuite(ctx, navigator, xmlPath);
+
+        String balCode = new CodeGenerator(
+                MUnitConverter.convertTestSuite(ctx, "tests/munit_http_request.bal", testSuite))
+                .generateSyntaxTree().toSourceCode();
+
+        Assert.assertTrue(balCode.contains("import ballerina/http;"), balCode);
+        Assert.assertTrue(balCode.contains("Context ctx = {attributes: {}};"), balCode);
+        Assert.assertTrue(balCode.contains("test:assertEquals(clientResult0.statusCode, 200);"), balCode);
+        Assert.assertFalse(balCode.contains("clientResult1.statusCode"), balCode);
+        Assert.assertFalse(balCode.contains("clientResult2.statusCode"), balCode);
+        Assert.assertTrue(balCode.contains("test:assertEquals(ctx.payload, \"a\" + \"b\");"), balCode);
+        Assert.assertTrue(balCode.contains(
+                "test:assertEquals(ctx.payload.code + \"x\", {code: ctx.payload.code});"), balCode);
+        Assert.assertTrue(balCode.replace("\r\n", "\n")
+                .contains("function ctxOnlyInMessageTest() returns error? {\n    // Validation"), balCode);
+
+        Path expectedPath = MULE_RESOURCE_DIR.resolve("munit/munit_http_request.bal");
+        updateAssertFile(expectedPath, balCode);
+        Assert.assertEquals(balCode, readFile(expectedPath));
     }
 
     private static void updateAssertFile(Path filePath, String newContent) {
