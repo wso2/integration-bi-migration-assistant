@@ -55,6 +55,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -912,6 +913,11 @@ public class MuleToBalConverter {
         if (!segments.requestInterceptorBlocks().isEmpty() || storesCorrelationIdFirst) {
             service.httpInterceptors().add(genRequestInterceptor(ctx, segments.requestInterceptorBlocks()));
         }
+        segments.serviceBlocks().stream()
+                .filter(ApiKitRouter.class::isInstance)
+                .flatMap(router -> genMediaTypeInterceptor(ctx, ((ApiKitRouter) router).configRef(),
+                        src.resourcePath()).stream())
+                .forEach(service.httpInterceptors()::add);
         if (hasErrorInterceptor) {
             service.httpInterceptors().add(genResponseErrorInterceptor(ctx, segments.errorHandler(),
                     src.errorResponse()));
@@ -997,6 +1003,173 @@ public class MuleToBalConverter {
                 new ArrayList<>(ctx.serviceFields), initFunction, resource);
         ctx.resetServiceState();
         return interceptor;
+    }
+
+    // APIkit rejects a body of a media type the spec does not declare for the operation before the flow runs, but a
+    // resource binds its payload before its body runs, so the request is checked before it reaches the resource
+    private static @NotNull Optional<HTTPInterceptor> genMediaTypeInterceptor(Context ctx, String configRef,
+                                                                              String listenerPath) {
+        if (!(ctx.projectCtx.apiSpecs.get(configRef) instanceof ApiSpecResult.Loaded loaded)
+                || !ctx.projectCtx.apiKitResourcePrefixes.containsKey(configRef)) {
+            return Optional.empty();
+        }
+        // The stored prefix is a Ballerina resource path, while the interceptor compares the request's own segments
+        List<String> prefix = Stream.of(ctx.resolveProjectProperty(listenerPath).orElse(listenerPath).split("/"))
+                .filter(segment -> !segment.isEmpty() && !segment.equals("*"))
+                .toList();
+        // Ballerina dispatches to a literal segment before a path parameter, so the first matching route is the one
+        // the request reaches
+        List<SpecRoute> routes = loaded.spec().operations().stream()
+                .flatMap(operation -> SpecRoute.of(operation, prefix).stream())
+                .sorted(MuleToBalConverter::compareSpecificity)
+                .toList();
+        // A route without media types to check is written only to keep its requests from a less specific route
+        List<String> branches = new ArrayList<>();
+        for (int i = 0; i < routes.size(); i++) {
+            SpecRoute route = routes.get(i);
+            if (route.mediaTypes().isPresent()
+                    || routes.subList(i + 1, routes.size()).stream().anyMatch(later -> later.mediaTypes().isPresent()
+                    && later.overlaps(route))) {
+                branches.add(route.branch());
+            }
+        }
+        if (routes.stream().noneMatch(route -> route.mediaTypes().isPresent())) {
+            return Optional.empty();
+        }
+        addMatchesSpecPathFunction(ctx);
+        addIsSupportedMediaTypeFunction(ctx);
+        ctx.currentFileCtx.balConstructs.imports.add(Constants.HTTP_MODULE_IMPORT);
+
+        return Optional.of(new HTTPInterceptor.RequestInterceptor(
+                "MuleMediaTypeInterceptor" + ctx.projectCtx.counters.mediaTypeInterceptorCount++,
+                new Resource("'default", "[string... path]",
+                        List.of(REQUEST_CONTEXT_PARAM,
+                                new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE))),
+                        Optional.of(typeFrom("http:NextService|error?")),
+                        List.of(new Statement.Comment("APIkit answers UNSUPPORTED_MEDIA_TYPE when the Content-Type "
+                                        + "is none of the media types the API spec declares for the body of the "
+                                        + "operation"),
+                                stmtFrom("string[] mediaTypes = [];"),
+                                stmtFrom(String.join(" else ", branches)),
+                                stmtFrom(("if mediaTypes.length() > 0 && !%s(%s, mediaTypes) { "
+                                        + "return error %s(\"APIKIT:UNSUPPORTED_MEDIA_TYPE\"); }").formatted(
+                                        Constants.FUNC_IS_SUPPORTED_MEDIA_TYPE, Constants.HTTP_REQUEST_REF,
+                                        ConversionUtils.declareErrorType(ctx, "APIKIT:UNSUPPORTED_MEDIA_TYPE"))),
+                                stmtFrom("return %s.next();".formatted(Constants.REQUEST_CONTEXT_REF))))));
+    }
+
+    // Templates of different lengths never match the same request, so length only keeps the order a total one
+    private static int compareSpecificity(SpecRoute first, SpecRoute second) {
+        if (first.template().size() != second.template().size()) {
+            return Integer.compare(first.template().size(), second.template().size());
+        }
+        for (int i = 0; i < first.template().size(); i++) {
+            boolean firstIsParam = first.template().get(i).equals(SpecRoute.PARAM_SEGMENT);
+            if (firstIsParam != second.template().get(i).equals(SpecRoute.PARAM_SEGMENT)) {
+                return firstIsParam ? 1 : -1;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * A spec operation as the media-type interceptor matches it.
+     *
+     * @param method     upper-case HTTP method
+     * @param template   request path segments, with {@link #PARAM_SEGMENT} for a path parameter
+     * @param mediaTypes lower-case media types the body must have; empty when the operation is not checked
+     */
+    private record SpecRoute(String method, List<String> template, Optional<List<String>> mediaTypes) {
+
+        static final String PARAM_SEGMENT = "*";
+
+        SpecRoute {
+            assert method != null && template != null && mediaTypes != null;
+            template = List.copyOf(template);
+        }
+
+        // An operation without a body, or with a wildcard media type, is not checked; a path the request's segments
+        // cannot be compared with gives no route
+        static @NotNull Optional<SpecRoute> of(ApiSpec.Operation operation, List<String> prefix) {
+            List<String> template = new ArrayList<>(prefix);
+            for (String segment : operation.path().split("/")) {
+                if (segment.isEmpty()) {
+                    continue;
+                }
+                boolean isParam = segment.startsWith("{") && segment.endsWith("}") && segment.indexOf('{', 1) < 0;
+                if (!isParam && (segment.contains("{") || segment.equals(PARAM_SEGMENT))) {
+                    return Optional.empty();
+                }
+                template.add(isParam ? PARAM_SEGMENT : segment);
+            }
+            Set<String> mediaTypes = operation.requestBodies().keySet();
+            return Optional.of(new SpecRoute(operation.method().toUpperCase(Locale.ROOT), template,
+                    mediaTypes.isEmpty() || mediaTypes.stream().anyMatch(mediaType -> mediaType.contains("*"))
+                            ? Optional.empty()
+                            : Optional.of(mediaTypes.stream()
+                            .map(mediaType -> mediaType.split(";")[0].trim().toLowerCase(Locale.ROOT))
+                            .distinct()
+                            .toList())));
+        }
+
+        boolean overlaps(SpecRoute other) {
+            if (!method.equals(other.method) || template.size() != other.template.size()) {
+                return false;
+            }
+            for (int i = 0; i < template.size(); i++) {
+                String segment = template.get(i);
+                String otherSegment = other.template.get(i);
+                if (!segment.equals(otherSegment) && !segment.equals(PARAM_SEGMENT)
+                        && !otherSegment.equals(PARAM_SEGMENT)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        String branch() {
+            return "if request.method == \"%s\" && %s(path, [%s]) {%s}".formatted(method,
+                    Constants.FUNC_MATCHES_SPEC_PATH,
+                    template.stream().map(ApiSpecTestGenerator::stringLiteral).collect(Collectors.joining(", ")),
+                    mediaTypes.map(types -> " mediaTypes = [%s]; ".formatted(types.stream()
+                                    .map(ApiSpecTestGenerator::stringLiteral).collect(Collectors.joining(", "))))
+                            .orElse("\n// The API spec declares no media type to check for this operation\n"));
+        }
+    }
+
+    private static void addMatchesSpecPathFunction(Context ctx) {
+        if (ctx.projectCtx.functionExists(Constants.FUNC_MATCHES_SPEC_PATH)) {
+            return;
+        }
+        ctx.currentFileCtx.balConstructs.commonFunctions.put(Constants.FUNC_MATCHES_SPEC_PATH,
+                Function.publicFunction(Constants.FUNC_MATCHES_SPEC_PATH,
+                        List.of(new Parameter("path", typeFrom("string[]")),
+                                new Parameter("template", typeFrom("string[]"))),
+                        typeFrom("boolean"),
+                        List.of(new Statement.Comment("A \"*\" segment of the template is a path parameter of the "
+                                        + "API spec, which matches any segment"),
+                                stmtFrom("if path.length() != template.length() { return false; }"),
+                                stmtFrom("foreach int i in 0 ..< path.length() { "
+                                        + "if template[i] != \"*\" && template[i] != path[i] { return false; } }"),
+                                stmtFrom("return true;"))));
+    }
+
+    private static void addIsSupportedMediaTypeFunction(Context ctx) {
+        if (ctx.projectCtx.functionExists(Constants.FUNC_IS_SUPPORTED_MEDIA_TYPE)) {
+            return;
+        }
+        ctx.currentFileCtx.balConstructs.commonFunctions.put(Constants.FUNC_IS_SUPPORTED_MEDIA_TYPE,
+                Function.publicFunction(Constants.FUNC_IS_SUPPORTED_MEDIA_TYPE,
+                        List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE)),
+                                new Parameter("mediaTypes", typeFrom("string[]"))),
+                        typeFrom("boolean"),
+                        List.of(new Statement.Comment("APIkit compares the media type of the body, without its "
+                                        + "parameters, with those the API spec declares; a request without a "
+                                        + "Content-Type is left to the resource, as its body may be optional"),
+                                stmtFrom("string contentType = request.getContentType();"),
+                                stmtFrom("if contentType == \"\" { return true; }"),
+                                stmtFrom("return mediaTypes.indexOf(re `;`.split(contentType)[0].trim()"
+                                        + ".toLowerAscii()) !is ();"))));
     }
 
     // Runs the blocks after an APIkit router; the listener's http:response is applied by the resources instead

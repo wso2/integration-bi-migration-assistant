@@ -5,6 +5,8 @@ public type APIKIT__NOT_FOUND distinct error;
 
 public type APIKIT__NOT_IMPLEMENTED distinct error;
 
+public type APIKIT__UNSUPPORTED_MEDIA_TYPE distinct error;
+
 public type APIKIT__BAD_REQUEST distinct error;
 
 public type Vars record {|

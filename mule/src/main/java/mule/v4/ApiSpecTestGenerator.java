@@ -400,7 +400,7 @@ public final class ApiSpecTestGenerator {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    private static String stringLiteral(String value) {
+    static String stringLiteral(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

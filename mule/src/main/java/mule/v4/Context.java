@@ -691,6 +691,7 @@ public class Context extends ContextBase {
         public int jmsProducerCount = 0;
         public int jmsMessageCount = 0;
         public int requestInterceptorCount = 0;
+        public int mediaTypeInterceptorCount = 0;
         public int responseInterceptorCount = 0;
         public int responseErrorInterceptorCount = 0;
         public Map<String, Integer> dwFunctionPrefixCounters = new HashMap<>();
