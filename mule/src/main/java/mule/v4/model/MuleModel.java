@@ -175,15 +175,24 @@ public record MuleModel() {
                               Map<String, String> queryParams, Optional<String> headersScript,
                               Optional<String> uriParamsScript, Optional<String> queryParamsScript,
                               Optional<String> responseTimeout, Optional<String> sendCorrelationId,
-                              Optional<String> correlationId, List<UnsupportedBlock> unsupportedBlocks)
+                              Optional<String> correlationId, Optional<String> successStatusCodes,
+                              List<UnsupportedBlock> unsupportedBlocks)
             implements MuleRecord {
+        /**
+         * Creates an http:request record.
+         *
+         * @param successStatusCodes the {@code values} of the status codes Mule accepts, such as {@code 200..399},
+         *                           or empty when an unsupported response validator decides it
+         */
         public HttpRequest(String configRef, String method, Supplier<String> url, String path,
                           Map<String, String> queryParams, Optional<String> headersScript,
                           Optional<String> uriParamsScript, Optional<String> queryParamsScript,
                           Optional<String> responseTimeout, Optional<String> sendCorrelationId,
-                          Optional<String> correlationId, List<UnsupportedBlock> unsupportedBlocks) {
+                          Optional<String> correlationId, Optional<String> successStatusCodes,
+                          List<UnsupportedBlock> unsupportedBlocks) {
             this(Kind.HTTP_REQUEST, configRef, method, url, path, queryParams, headersScript, uriParamsScript,
-                    queryParamsScript, responseTimeout, sendCorrelationId, correlationId, unsupportedBlocks);
+                    queryParamsScript, responseTimeout, sendCorrelationId, correlationId, successStatusCodes,
+                    unsupportedBlocks);
         }
     }
 

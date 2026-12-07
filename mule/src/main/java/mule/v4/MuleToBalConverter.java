@@ -1073,7 +1073,7 @@ public class MuleToBalConverter {
 
     private static List<Statement> convertErrorHandler(Context ctx, ErrorHandler errorHandler) {
         if (errorHandler.ref().isEmpty()) {
-            return convertErrorHandlerRecords(ctx, errorHandler.errorHandlers());
+            return convertErrorHandlerRecords(ctx, errorHandler.errorHandlers(), true);
         }
         String functionName = convertToBalIdentifier(errorHandler.ref());
         return List.of(stmtFrom("%s(%s, %s);".formatted(functionName,
@@ -1150,7 +1150,8 @@ public class MuleToBalConverter {
         parameters.add(Constants.CONTEXT_FUNC_PARAM);
         parameters.add(new Parameter(Constants.ON_FAIL_ERROR_VAR_REF, Constants.BAL_ERROR_TYPE));
 
-        List<Statement> body = convertErrorHandlerRecords(ctx, errorHandler.errorHandlers());
+        // The function returns nil, so an error that no record matches is not failed with
+        List<Statement> body = convertErrorHandlerRecords(ctx, errorHandler.errorHandlers(), false);
         Function function = Function.publicFunction(methodName, parameters.stream().toList(), body);
         functions.add(function);
     }

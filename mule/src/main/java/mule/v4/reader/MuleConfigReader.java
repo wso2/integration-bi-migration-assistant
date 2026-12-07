@@ -860,6 +860,7 @@ public class MuleConfigReader {
         Optional<String> headersScript = Optional.empty();
         Optional<String> uriParamsScript = Optional.empty();
         Optional<String> queryParamsScript = Optional.empty();
+        Optional<String> successStatusCodes = Optional.of(Constants.HTTP_DEFAULT_SUCCESS_STATUS_CODES);
         List<UnsupportedBlock> unsupportedBlocks = new ArrayList<>();
 
         // Check for inline DataWeave script (CDATA) in http:request element. The text of child elements, such as
@@ -889,6 +890,11 @@ public class MuleConfigReader {
                 if (script != null && !script.trim().isEmpty()) {
                     queryParamsScript = Optional.of(script.trim());
                 }
+            } else if (tagName.equals(MuleXMLTag.HTTP_RESPONSE_VALIDATOR.tag())) {
+                successStatusCodes = readSuccessStatusCodes(child);
+                if (successStatusCodes.isEmpty()) {
+                    unsupportedBlocks.add(readUnsupportedBlock(ctx, child));
+                }
             } else {
                 UnsupportedBlock unsupportedBlock = readUnsupportedBlock(ctx, child);
                 unsupportedBlocks.add(unsupportedBlock);
@@ -902,7 +908,19 @@ public class MuleConfigReader {
         }
         return new HttpRequest(configRef, method, urlSupplier, path, queryParams, headersScript, uriParamsScript,
                 queryParamsScript, readValue(element.getAttribute("responseTimeout")), sendCorrelationId,
-                readValue(element.getAttribute("correlationId")), unsupportedBlocks);
+                readValue(element.getAttribute("correlationId")), successStatusCodes, unsupportedBlocks);
+    }
+
+    private static Optional<String> readSuccessStatusCodes(MuleElement responseValidator) {
+        Element validator = responseValidator.peekChild();
+        if (validator == null || !validator.getTagName().equals(MuleXMLTag.HTTP_SUCCESS_STATUS_CODE_VALIDATOR.tag())) {
+            return Optional.empty();
+        }
+        Optional<String> values = readValue(validator.getAttribute("values"));
+        if (values.isPresent()) {
+            responseValidator.consumeChild();
+        }
+        return values;
     }
 
     private static String clientBasePath(String basePath) {
