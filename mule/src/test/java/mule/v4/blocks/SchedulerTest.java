@@ -25,4 +25,16 @@ public class SchedulerTest extends AbstractBlockTest {
     public void testBasicScheduler() {
         testMule4ToBal("scheduler/basic_scheduler.xml", "scheduler/basic_scheduler.bal");
     }
+
+    @Test
+    public void testSchedulerWithPropertyPlaceholders() {
+        testMule4ToBal("scheduler/scheduler_with_property_placeholders.xml",
+                "scheduler/scheduler_with_property_placeholders.bal");
+    }
+
+    @Test
+    public void testSchedulerWithUnsupportedValues() {
+        testMule4ToBal("scheduler/scheduler_with_unsupported_values.xml",
+                "scheduler/scheduler_with_unsupported_values.bal");
+    }
 }
