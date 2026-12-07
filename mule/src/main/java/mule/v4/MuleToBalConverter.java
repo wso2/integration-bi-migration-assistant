@@ -55,6 +55,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -325,6 +326,9 @@ public class MuleToBalConverter {
                         : "%s: %s, ".formatted(Constants.PAYLOAD_REF, payloadRef))
                 .orElse("");
         List<Statement> bodyStmts = new ArrayList<>();
+        specResource.map(SpecResource::responseMediaTypes)
+                .filter(mediaTypes -> !mediaTypes.isEmpty())
+                .ifPresent(mediaTypes -> bodyStmts.add(notAcceptableGuard(ctx, mediaTypes)));
         bodyStmts.add(stmtFrom("Context %s = {%s%s: %s%s};".formatted(Constants.CONTEXT_REFERENCE, payloadField,
                 Constants.ATTRIBUTES_REF, getAttributesInitValue(ctx, uriParamsInit),
                 requestCorrelationIdField(ctx, sharesCorrelationId))));
@@ -351,6 +355,68 @@ public class MuleToBalConverter {
         });
         lastHttpService.fields().addAll(ctx.serviceFields);
         ctx.resetServiceState();
+    }
+
+    private static Statement notAcceptableGuard(Context ctx, List<String> responseMediaTypes) {
+        addIsAcceptableFunction(ctx);
+        return stmtFrom("if !%s(%s, [%s]) { return error %s(\"APIKIT:NOT_ACCEPTABLE\"); }".formatted(
+                Constants.FUNC_IS_ACCEPTABLE, Constants.HTTP_REQUEST_REF,
+                responseMediaTypes.stream().map("\"%s\""::formatted).collect(Collectors.joining(", ")),
+                ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_ACCEPTABLE")));
+    }
+
+    private static void addIsAcceptableFunction(Context ctx) {
+        if (ctx.projectCtx.functionExists(Constants.FUNC_IS_ACCEPTABLE)) {
+            return;
+        }
+        ctx.currentFileCtx.balConstructs.commonFunctions.put(Constants.FUNC_IS_ACCEPTABLE,
+                Function.publicFunction(Constants.FUNC_IS_ACCEPTABLE,
+                        List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE)),
+                                new Parameter("mediaTypes", typeFrom("string[]"))),
+                        typeFrom("boolean"),
+                        List.of(new Statement.Comment("APIkit answers NOT_ACCEPTABLE when the Accept header allows "
+                                        + "none of the media types; a request without one accepts any"),
+                                stmtFrom("string[]|http:HeaderNotFoundError accepts = request.getHeaders(\"Accept\");"),
+                                stmtFrom("if accepts is http:HeaderNotFoundError { return true; }"),
+                                stmtFrom("boolean hasRange = false;"),
+                                stmtFrom("""
+                                        foreach string accept in accepts {
+                                            foreach string range in re `,`.split(accept) {
+                                                string[] params = re `;`.split(range);
+                                                string mediaRange = params[0].trim().toLowerAscii();
+                                                if mediaRange == "" {
+                                                    continue;
+                                                }
+                                                hasRange = true;
+                                                boolean refused = false;
+                                                foreach string param in params.slice(1) {
+                                                    if re `(?i:\\s*q\\s*=\\s*(0(\\.0*)?|\\.0+)\\s*)`
+                                                            .isFullMatch(param) {
+                                                        refused = true;
+                                                    }
+                                                }
+                                                if mediaRange == "*" {
+                                                    mediaRange = "*/*";
+                                                }
+                                                string[] rangeParts = re `/`.split(mediaRange);
+                                                if refused || rangeParts.length() != 2 {
+                                                    continue;
+                                                }
+                                                foreach string mediaType in mediaTypes {
+                                                    string[] typeParts = re `/`.split(mediaType);
+                                                    if typeParts.length() != 2 {
+                                                        continue;
+                                                    }
+                                                    if rangeParts[0] == "*" || typeParts[0] == "*"
+                                                            || rangeParts[0] == typeParts[0]
+                                                                && (rangeParts[1] == "*" || typeParts[1] == "*"
+                                                                    || rangeParts[1] == typeParts[1]) {
+                                                        return true;
+                                                    }
+                                                }
+                                            }
+                                        }"""),
+                                stmtFrom("return !hasRange;"))));
     }
 
     // Mule adopts the caller's correlation ID. The interceptors of a request create their own Context, so a request
@@ -451,14 +517,30 @@ public class MuleToBalConverter {
                 .flatMap(operation -> SpecResourceSignature.of(operation, loaded.spec().types(),
                                 flowName.mediaType(), typeGenerator, reservedNames)
                         .map(signature -> new SpecResource(signature, ctx.checkResponses
-                                ? SuccessResponse.of(operation, typeGenerator) : List.of()))));
+                                ? SuccessResponse.of(operation, typeGenerator) : List.of(),
+                                responseMediaTypes(operation)))));
+    }
+
+    // APIkit negotiates the Accept header against the bodies of the operation's lowest success status, and
+    // checks nothing when that response declares no body
+    private static List<String> responseMediaTypes(ApiSpec.Operation operation) {
+        return operation.responses().entrySet().stream()
+                .filter(response -> response.getKey() >= 200 && response.getKey() < 300)
+                .min(Map.Entry.comparingByKey())
+                .map(response -> response.getValue().bodies().keySet().stream()
+                        .map(mediaType -> mediaType.split(";")[0].trim().toLowerCase(Locale.ROOT))
+                        .distinct()
+                        .toList())
+                .orElse(List.of());
     }
 
     /**
-     * @param signature        the resource's signature, from its spec operation
-     * @param successResponses the success responses the resource checks, none unless responses are checked
+     * @param signature          the resource's signature, from its spec operation
+     * @param successResponses   the success responses the resource checks, none unless responses are checked
+     * @param responseMediaTypes media types the request's Accept header must allow one of; none disables the check
      */
-    private record SpecResource(SpecResourceSignature signature, List<SuccessResponse> successResponses) {
+    private record SpecResource(SpecResourceSignature signature, List<SuccessResponse> successResponses,
+                                List<String> responseMediaTypes) {
     }
 
     // Mule answers with the listener's statusCode, or 200 without one, so that status picks the spec response the
