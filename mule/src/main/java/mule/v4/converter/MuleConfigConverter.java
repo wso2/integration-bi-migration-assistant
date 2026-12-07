@@ -204,7 +204,17 @@ public class MuleConfigConverter {
         return workers;
     }
 
-    public static List<Statement> convertErrorHandlerRecords(Context ctx, List<ErrorHandlerRecord> errHandlerRecords) {
+    /**
+     * Converts the records of an error handler to an if-else statement that runs the first record matching the error.
+     *
+     * @param ctx               the conversion context
+     * @param errHandlerRecords the records of the error handler
+     * @param failsUnmatched    whether an error that no record matches is failed with, as Mule propagates it, which
+     *                          needs statements that can fail
+     * @return the converted statements
+     */
+    public static List<Statement> convertErrorHandlerRecords(Context ctx, List<ErrorHandlerRecord> errHandlerRecords,
+                                                             boolean failsUnmatched) {
         if (errHandlerRecords.isEmpty()) {
             return Collections.emptyList();
         } else if (errHandlerRecords.size() == 1) {
@@ -224,15 +234,16 @@ public class MuleConfigConverter {
             elseIfClauses.add(elseIfClause);
         }
 
-        List<Statement> elseBody = new ArrayList<>();
+        List<Statement> elseBody;
         ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
         List<Statement> body = convertMuleRegularBlock(ctx, lastErrRec).statements();
-        if (lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty()) {
+        BallerinaExpression lastCondition = getErrorHandlerRecCondition(ctx, lastErrRec);
+        if (lastCondition.expr().equals("true")) {
             elseBody = body;
         } else {
-            BallerinaExpression condition = getErrorHandlerRecCondition(ctx, lastErrRec);
-            ElseIfClause elseIfClause = new ElseIfClause(condition, body);
-            elseIfClauses.add(elseIfClause);
+            elseIfClauses.add(new ElseIfClause(lastCondition, body));
+            elseBody = failsUnmatched ? List.of(stmtFrom("fail %s;".formatted(Constants.ON_FAIL_ERROR_VAR_REF)))
+                    : List.of();
         }
 
         IfElseStatement ifElseStmt = new IfElseStatement(ifCondition, ifBody, elseIfClauses, elseBody);
@@ -247,16 +258,14 @@ public class MuleConfigConverter {
      * Whether the statements of {@link #convertErrorHandlerRecords} always fail, so nothing placed after them runs.
      *
      * @param errHandlerRecords the records of an error handler
-     * @return true if every record ends in a raise-error and one of them handles any error
+     * @return true if every record ends in a raise-error
      */
     public static boolean alwaysFails(List<ErrorHandlerRecord> errHandlerRecords) {
         if (errHandlerRecords.isEmpty()) {
             return false;
         }
-        // A single record is converted without its condition, and the last one without a condition is the else
-        ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
-        return (errHandlerRecords.size() == 1 || lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty())
-                && errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
+        // A single record is converted without its condition, and several records end in an else that fails
+        return errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
     }
 
     private static BallerinaExpression getErrorHandlerRecCondition(Context ctx, ErrorHandlerRecord errRec) {
@@ -931,8 +940,11 @@ public class MuleConfigConverter {
         Optional<String> successRanges = httpRequest.successStatusCodes()
                 .flatMap(MuleConfigConverter::statusCodeRanges);
         if (successRanges.isEmpty()) {
-            return new Statement.Comment(("TODO: fail with %s when Mule's response validator rejects the status of %s")
-                    .formatted(Constants.HTTP_RESPONSE_ERROR_TYPE, responseVar));
+            return new Statement.Comment(
+                    "TODO: fail with %s when Mule's response validator%s rejects the status of %s".formatted(
+                            Constants.HTTP_RESPONSE_ERROR_TYPE, httpRequest.successStatusCodes()
+                                    .map(values -> " (successStatusCodes=\"%s\")".formatted(values)).orElse(""),
+                            responseVar));
         }
         addCheckHttpResponseStatusFunction(ctx);
         return stmtFrom("check %s(%s%s);".formatted(Constants.FUNC_CHECK_HTTP_RESPONSE_STATUS, responseVar,
@@ -993,7 +1005,9 @@ public class MuleConfigConverter {
                                 stmtFrom("string|http:ClientError text = response.getTextPayload();"),
                                 stmtFrom("""
                                         if text is string {
-                                            json|error jsonBody = text.fromJsonString();
+                                            // Mule keeps a body that is not sent as JSON as a string
+                                            json|error jsonBody = response.getContentType().includes("json") \
+                                        ? text.fromJsonString() : text;
                                             body = jsonBody is json ? jsonBody : text;
                                         }"""),
                                 stmtFrom(("return error %s(string `HTTP request failed: ${response.reasonPhrase} "
@@ -1561,7 +1575,7 @@ public class MuleConfigConverter {
     private static ConversionResult convertErrorHandler(Context ctx, ErrorHandler errorHandler) {
         List<Statement> onFailBody;
         if (errorHandler.ref().isEmpty()) {
-            onFailBody = convertErrorHandlerRecords(ctx, errorHandler.errorHandlers());
+            onFailBody = convertErrorHandlerRecords(ctx, errorHandler.errorHandlers(), true);
         } else {
             // A reference function is provided. We create a function call statement
             String refName = errorHandler.ref();

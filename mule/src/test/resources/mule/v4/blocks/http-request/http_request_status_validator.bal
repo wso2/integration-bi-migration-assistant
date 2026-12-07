@@ -40,7 +40,7 @@ service / on listener_config {
         // http client request
         http:Client backend_config = check new ("localhost:8082");
         http:Response clientResult1 = check backend_config->/customers.get(headers = {"X-Correlation-ID": ctx.correlationId});
-        // TODO: fail with HttpResponseError when Mule's response validator rejects the status of clientResult1
+        // TODO: fail with HttpResponseError when Mule's response validator (successStatusCodes="${backend.successCodes}") rejects the status of clientResult1
         ctx.payload = check clientResult1.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -73,7 +73,7 @@ service / on listener_config {
         // http client request
         http:Client backend_config = check new ("localhost:8082");
         http:Response clientResult3 = check backend_config->/invoices.get(headers = {"X-Correlation-ID": ctx.correlationId});
-        // TODO: fail with HttpResponseError when Mule's response validator rejects the status of clientResult3
+        // TODO: fail with HttpResponseError when Mule's response validator (successStatusCodes="299..200") rejects the status of clientResult3
         ctx.payload = check clientResult3.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -125,7 +125,8 @@ function checkHttpResponseStatus(http:Response response, int[][] successRanges =
     anydata body = ();
     string|http:ClientError text = response.getTextPayload();
     if text is string {
-        json|error jsonBody = text.fromJsonString();
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
         body = jsonBody is json ? jsonBody : text;
     }
     return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);

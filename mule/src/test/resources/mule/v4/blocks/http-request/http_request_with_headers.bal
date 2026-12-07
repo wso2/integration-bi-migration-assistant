@@ -48,7 +48,8 @@ function checkHttpResponseStatus(http:Response response, int[][] successRanges =
     anydata body = ();
     string|http:ClientError text = response.getTextPayload();
     if text is string {
-        json|error jsonBody = text.fromJsonString();
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
         body = jsonBody is json ? jsonBody : text;
     }
     return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);

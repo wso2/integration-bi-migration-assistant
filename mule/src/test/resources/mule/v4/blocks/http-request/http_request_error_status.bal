@@ -56,8 +56,10 @@ service / on listener_config {
                 log:printError("Backend timed out");
                 http:Response response = <http:Response>ctx.attributes.response;
                 response.statusCode = 500;
-            } else if true {
+            } else {
+
                 // on-error-propagate
+
                 fail error HttpResponseError("Backend failed", statusCode = 503);
             }
         }
@@ -86,6 +88,8 @@ service / on listener_config {
             } else if (err is MULE__SECURITY || err is HttpResponseError && err.detail().statusCode is 401|403) {
                 // on-error-continue
                 log:printError("Security error");
+            } else {
+                fail err;
             }
         }
 
@@ -118,7 +122,8 @@ function checkHttpResponseStatus(http:Response response, int[][] successRanges =
     anydata body = ();
     string|http:ClientError text = response.getTextPayload();
     if text is string {
-        json|error jsonBody = text.fromJsonString();
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
         body = jsonBody is json ? jsonBody : text;
     }
     return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
