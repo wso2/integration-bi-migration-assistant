@@ -52,6 +52,7 @@
         <munit:validation>
             <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('a' ++ 'b')]"/>
             <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(')]"/>
+            <munit-tools:assert-that expression="#[payload.code ++ 'x']" is="#[MunitTools::equalTo({code: payload.code})]"/>
         </munit:validation>
     </munit:test>
 

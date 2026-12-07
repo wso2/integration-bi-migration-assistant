@@ -66,6 +66,8 @@ public class MUnitConverter {
     private static final String ATTRIBUTES_STATUS_CODE = "attributes.statusCode";
     private static final Pattern CONTEXT_REFERENCE_PATTERN =
             Pattern.compile("\\b" + Constants.CONTEXT_REFERENCE + "\\b");
+    private static final Pattern PLAIN_SELECTOR_PATTERN = Pattern.compile(
+            "payload(\\.[A-Za-z_]\\w*)*|(vars|attributes)(\\.[A-Za-z_]\\w*)+");
     private static final Pattern STRING_LITERAL_PATTERN = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
 
     @NotNull
@@ -374,29 +376,18 @@ public class MUnitConverter {
     }
 
     private static String convertInnerExpression(Context ctx, String inner) {
-        if (inner.equals("payload")) {
-            return Constants.PAYLOAD_FIELD_ACCESS;
-        }
-        if (inner.startsWith("payload.")) {
-            return Constants.PAYLOAD_FIELD_ACCESS + inner.substring("payload".length());
-        }
-        if (inner.startsWith("vars.") || inner.startsWith("vars[")) {
-            return Constants.VARS_FIELD_ACCESS + inner.substring("vars".length());
-        }
         if (inner.equals(ATTRIBUTES_STATUS_CODE) && ctx.attributesOrigin == Context.AttributesOrigin.HTTP_REQUEST
                 && ctx.httpRequestResponseVar.isPresent()) {
             return ctx.httpRequestResponseVar.get() + ".statusCode";
         }
-        if (inner.startsWith("attributes.")) {
-            return Constants.ATTRIBUTES_FIELD_ACCESS + inner.substring("attributes".length());
+        // Each selector names a field of the Context record; compound expressions go to the expression converter
+        if (PLAIN_SELECTOR_PATTERN.matcher(inner).matches()) {
+            return Constants.CONTEXT_REFERENCE + "." + inner;
         }
         if (isSingleQuotedLiteral(inner)) {
             return "\"" + escapeBalString(inner.substring(1, inner.length() - 1)) + "\"";
         }
         String trimmed = inner.trim();
-        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            return trimmed;
-        }
         if (isLiteralValue(trimmed)) {
             return trimmed;
         }

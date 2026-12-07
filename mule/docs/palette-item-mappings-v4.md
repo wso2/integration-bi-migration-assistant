@@ -8480,6 +8480,7 @@ service "mq_config" on mq_config {
         <munit:validation>
             <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('a' ++ 'b')]"/>
             <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(')]"/>
+            <munit-tools:assert-that expression="#[payload.code ++ 'x']" is="#[MunitTools::equalTo({code: payload.code})]"/>
         </munit:validation>
     </munit:test>
 
@@ -8542,6 +8543,7 @@ function quotedMatcherTest() returns error? {
     // Validation (Assert)
     test:assertEquals(ctx.payload, "a" + "b");
     test:assertEquals(ctx.payload, "");
+    test:assertEquals(ctx.payload.code + "x", {code: ctx.payload.code});
 }
 
 @test:Config {}

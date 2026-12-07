@@ -47,6 +47,7 @@ function quotedMatcherTest() returns error? {
     // Validation (Assert)
     test:assertEquals(ctx.payload, "a" + "b");
     test:assertEquals(ctx.payload, "");
+    test:assertEquals(ctx.payload.code + "x", {code: ctx.payload.code});
 }
 
 @test:Config {}

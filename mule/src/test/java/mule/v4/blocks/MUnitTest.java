@@ -139,7 +139,7 @@ public class MUnitTest {
     }
 
     @Test
-    public void testMUnitHttpRequestTestCompiles() {
+    public void testMUnitHttpRequestConversion() {
         String xmlPath = MULE_RESOURCE_DIR.resolve("munit/munit_http_request.xml").toString();
 
         Context ctx = new Context(List.of(), List.of(), new MuleLogger(false));
@@ -158,6 +158,8 @@ public class MUnitTest {
         Assert.assertFalse(balCode.contains("clientResult1.statusCode"), balCode);
         Assert.assertFalse(balCode.contains("clientResult2.statusCode"), balCode);
         Assert.assertTrue(balCode.contains("test:assertEquals(ctx.payload, \"a\" + \"b\");"), balCode);
+        Assert.assertTrue(balCode.contains(
+                "test:assertEquals(ctx.payload.code + \"x\", {code: ctx.payload.code});"), balCode);
         Assert.assertTrue(balCode.replace("\r\n", "\n")
                 .contains("function ctxOnlyInMessageTest() returns error? {\n    // Validation"), balCode);
 
