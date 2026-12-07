@@ -341,10 +341,16 @@ public record MuleModel() {
     public record ApiAutodiscovery(String apiId, String flowRef) {
     }
 
-    public record ApiKitConfig(Kind kind, String name, String api) implements MuleRecord {
+    /**
+     * @param kind               the record kind
+     * @param name               name of the config, which routers reference
+     * @param api                location of the API spec
+     * @param disableValidations whether the router skips validating requests against the API spec
+     */
+    public record ApiKitConfig(Kind kind, String name, String api, boolean disableValidations) implements MuleRecord {
 
-        public ApiKitConfig(String name, String api) {
-            this(Kind.APIKIT_CONFIG, name, api);
+        public ApiKitConfig(String name, String api, boolean disableValidations) {
+            this(Kind.APIKIT_CONFIG, name, api, disableValidations);
         }
 
         public HTTPResourceData resourcePathData(Flow flow) {

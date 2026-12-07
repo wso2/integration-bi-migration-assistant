@@ -326,7 +326,9 @@ public class MuleToBalConverter {
                         : "%s: %s, ".formatted(Constants.PAYLOAD_REF, payloadRef))
                 .orElse("");
         List<Statement> bodyStmts = new ArrayList<>();
-        specResource.map(SpecResource::responseMediaTypes)
+        // A router with validations disabled skips the Accept check along with the other request checks
+        specResource.filter(resource -> !apiKit.disableValidations())
+                .map(SpecResource::responseMediaTypes)
                 .filter(mediaTypes -> !mediaTypes.isEmpty())
                 .ifPresent(mediaTypes -> bodyStmts.add(notAcceptableGuard(ctx, mediaTypes)));
         bodyStmts.add(stmtFrom("Context %s = {%s%s: %s%s};".formatted(Constants.CONTEXT_REFERENCE, payloadField,
@@ -374,43 +376,31 @@ public class MuleToBalConverter {
                         List.of(new Parameter(Constants.HTTP_REQUEST_REF, typeFrom(Constants.HTTP_REQUEST_TYPE)),
                                 new Parameter("mediaTypes", typeFrom("string[]"))),
                         typeFrom("boolean"),
-                        List.of(new Statement.Comment("APIkit answers NOT_ACCEPTABLE when the Accept header allows "
-                                        + "none of the media types; a request without one accepts any"),
+                        List.of(new Statement.Comment("APIkit answers NOT_ACCEPTABLE when no Accept range is "
+                                        + "compatible with a media type, ignoring quality values; a request without "
+                                        + "one accepts any"),
                                 stmtFrom("string[]|http:HeaderNotFoundError accepts = request.getHeaders(\"Accept\");"),
                                 stmtFrom("if accepts is http:HeaderNotFoundError { return true; }"),
                                 stmtFrom("boolean hasRange = false;"),
                                 stmtFrom("""
                                         foreach string accept in accepts {
                                             foreach string range in re `,`.split(accept) {
-                                                string[] params = re `;`.split(range);
-                                                string mediaRange = params[0].trim().toLowerAscii();
+                                                string mediaRange = re `;`.split(range)[0].trim().toLowerAscii();
                                                 if mediaRange == "" {
                                                     continue;
                                                 }
                                                 hasRange = true;
-                                                boolean refused = false;
-                                                foreach string param in params.slice(1) {
-                                                    if re `(?i:\\s*q\\s*=\\s*(0(\\.0*)?|\\.0+)\\s*)`
-                                                            .isFullMatch(param) {
-                                                        refused = true;
-                                                    }
-                                                }
-                                                if mediaRange == "*" {
-                                                    mediaRange = "*/*";
-                                                }
                                                 string[] rangeParts = re `/`.split(mediaRange);
-                                                if refused || rangeParts.length() != 2 {
-                                                    continue;
-                                                }
+                                                string rangeType = rangeParts[0].trim();
+                                                string rangeSubtype = rangeParts.length() > 1
+                                                        ? rangeParts[1].trim() : "*";
                                                 foreach string mediaType in mediaTypes {
                                                     string[] typeParts = re `/`.split(mediaType);
-                                                    if typeParts.length() != 2 {
-                                                        continue;
-                                                    }
-                                                    if rangeParts[0] == "*" || typeParts[0] == "*"
-                                                            || rangeParts[0] == typeParts[0]
-                                                                && (rangeParts[1] == "*" || typeParts[1] == "*"
-                                                                    || rangeParts[1] == typeParts[1]) {
+                                                    if typeParts.length() == 2
+                                                            && (rangeType == typeParts[0] || rangeType == "*"
+                                                                || typeParts[0] == "*")
+                                                            && (rangeSubtype == typeParts[1] || rangeSubtype == "*"
+                                                                || typeParts[1] == "*") {
                                                         return true;
                                                     }
                                                 }
@@ -521,12 +511,12 @@ public class MuleToBalConverter {
                                 responseMediaTypes(operation)))));
     }
 
-    // APIkit negotiates the Accept header against the bodies of the operation's lowest success status, and
+    // APIkit negotiates the Accept header against the bodies of the first success response the spec declares, and
     // checks nothing when that response declares no body
     private static List<String> responseMediaTypes(ApiSpec.Operation operation) {
         return operation.responses().entrySet().stream()
                 .filter(response -> response.getKey() >= 200 && response.getKey() < 300)
-                .min(Map.Entry.comparingByKey())
+                .findFirst()
                 .map(response -> response.getValue().bodies().keySet().stream()
                         .map(mediaType -> mediaType.split(";")[0].trim().toLowerCase(Locale.ROOT))
                         .distinct()

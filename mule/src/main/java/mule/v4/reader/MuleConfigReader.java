@@ -1014,7 +1014,7 @@ public class MuleConfigReader {
         Element element = muleElement.getElement();
         String name = element.getAttribute("name");
         String api = element.getAttribute("api");
-        return new ApiKitConfig(name, api);
+        return new ApiKitConfig(name, api, Boolean.parseBoolean(element.getAttribute("disableValidations")));
     }
 
     private static ApiAutodiscovery readApiAutodiscovery(Context ctx, MuleElement muleElement) {
