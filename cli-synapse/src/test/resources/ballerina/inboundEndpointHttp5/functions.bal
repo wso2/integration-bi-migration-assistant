@@ -2,14 +2,14 @@ import ballerina/http;
 import ballerina/log;
 
 function HttpInboundFaultSeq(Context ctx) returns error? {
-    log:printError(string `message = ${"Inbound error"}, errorMessage = ${convertToString(ctx.variables.ERROR_MESSAGE)}`);
+    log:printError(string `message = Inbound error, errorMessage = ${convertToString(ctx.variables.ERROR_MESSAGE)}`);
     ctx.payload = {"status": "error", "message": ctx.variables.ERROR_MESSAGE};
     ctx.statusCode = 500;
     check respond(ctx);
 }
 
 function HttpInboundSeq(Context ctx) returns error? {
-    log:printInfo(string `message = ${"Inbound request received"}`);
+    log:printInfo(string `message = Inbound request received`);
     ctx.payload = {"status": "received", "message": "Hello from HTTP Inbound Endpoint"};
     ctx.statusCode = 200;
     check respond(ctx);

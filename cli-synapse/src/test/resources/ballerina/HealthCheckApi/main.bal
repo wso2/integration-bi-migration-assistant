@@ -7,7 +7,7 @@ service /healthcheck on httpListener {
     resource function get status(http:Caller caller) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
-            log:printInfo(string `message = ${"Health check requested"}`);
+            log:printInfo(string `message = Health check requested`);
             ctx.payload = {"status": "UP"};
             check respond(ctx);
         } on fail error err {

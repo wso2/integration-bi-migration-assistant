@@ -773,9 +773,9 @@ public record BallerinaModel(DefaultPackage defaultPackage, List<Module> modules
                 return "string `" + body() + "`";
             }
 
-            // Escapes `, $ and \ so raw text stays literal inside a template body.
+            // Templates have no escape sequences, so ` and $ are written as interpolations.
             public static String escapeText(String raw) {
-                return raw.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$");
+                return raw.replace("$", "${\"$\"}").replace("`", "${\"`\"}");
             }
         }
 

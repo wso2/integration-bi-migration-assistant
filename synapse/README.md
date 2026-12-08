@@ -90,9 +90,10 @@ translation is surfaced as a TODO so the generated package still builds around t
   references** become inline `// TODO` comments and are recorded in the report.
 - **Unsupported expressions** become an inline `// TODO` comment instead of a value: XPath function
   calls (e.g. `fn:concat(...)`, `string-length(...)`), `json-eval(...)` paths beyond `$` and plain
-  dotted fields (e.g. `$.items[0].name`, `$..name`), and unresolvable `get-property(...)` calls. A
-  `<log>` property whose expression is unsupported is omitted from the logged message and also recorded
-  in the report.
+  dotted fields (e.g. `$.items[0].name`, `$..name`), and unresolvable `get-property(...)` calls. In a
+  `<property>` mediator this inline TODO is the only signal: there is no `migration_report.md` entry, so
+  check the generated code for it. A `<log>` property whose expression is unsupported is omitted from
+  the logged message and also recorded in the report.
 
 Every unsupported case is also aggregated into a `migration_report.md` at the package root (source file
 + original Synapse code per entry). The report is written only when there is at least one unsupported

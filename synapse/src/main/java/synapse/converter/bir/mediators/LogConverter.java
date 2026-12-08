@@ -91,19 +91,23 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         for (Property property : log.properties()) {
             String name = StringTemplate.escapeText(property.name());
             if (property.hasOmElement()) {
-                String xmlLiteral = new XMLTemplate(property.omElement()).toString();
+                String xmlLiteral = new XMLTemplate(StringTemplate.escapeText(property.omElement())).toString();
                 parts.add(name + " = ${"
                         + TypeConverter.convertAnyData(xmlLiteral, SynapseType.STRING, context.shared()) + "}");
                 continue;
             }
-            String raw = property.hasExpression() ? property.expression() : property.value();
+            // Synapse logs a static value verbatim, so it goes in as template text.
+            if (!property.hasExpression()) {
+                parts.add(name + " = " + StringTemplate.escapeText(property.value()));
+                continue;
+            }
             Optional<String> value =
-                    PropertyConverter.resolveExpression(raw, !property.hasExpression(), SynapseType.STRING, context);
+                    PropertyConverter.resolveExpression(property.expression(), false, SynapseType.STRING, context);
             if (value.isEmpty()) {
                 reportUnconvertedProperty(property, context);
                 continue;
             }
-            needsContext |= property.hasExpression();
+            needsContext = true;
             parts.add(name + " = ${" + value.get() + "}");
         }
         return new PropertiesResult(String.join(escapedSeparator, parts), needsContext);
@@ -159,13 +163,15 @@ public class LogConverter implements BIRConverter<ScopeContext> {
 
     private static void reportUnreplicatedBuiltinFields(Log log, String level, ScopeContext context) {
         String file = context.shared().currentFile();
-        String detail = "Synapse's '" + level + "' log level also logs built-in fields ("
+        String fallbackNote = level.equals(log.level()) ? "" : " ('" + log.level() + "' is not a log level, so "
+                + "'" + level + "' is used)";
+        String detail = "Synapse's '" + level + "' log level" + fallbackNote + " also logs built-in fields ("
                 + missingBuiltinFields(level) + ") that have no equivalent in the generated Context; only the "
                 + "listed <property> values" + (FULL_LEVEL.equals(level) ? " and the current payload are" : " are")
                 + " logged. Manual conversion required for full parity.";
         context.statements().add(new Statement.Comment("TODO: " + detail));
         context.shared().reportUnsupported(
                 new UnsupportedEntry("Partially supported log level", "log", file, detail,
-                        "<log level=\"" + level + "\">"));
+                        "<log level=\"" + log.level() + "\">"));
     }
 }

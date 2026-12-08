@@ -88,6 +88,16 @@
             <respond/>
         </inSequence>
     </resource>
+    <resource methods="GET" uri-template="/escaping">
+        <inSequence>
+            <log level="custom" separator=" $ ` ">
+                <property name="quoted" value="say &quot;hi&quot; \n ${x}"/>
+                <property name="padded" value="  spaced  "/>
+                <property name="xml"><code>a`b ${y}</code></property>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
     <resource methods="GET" uri-template="/expressions">
         <inSequence>
             <payloadFactory media-type="json">

@@ -14,10 +14,10 @@ Synapse's 'full' log level also logs built-in fields (To/From/WSAction/SOAPActio
 
 ### `<log>` — logMediator.xml
 
-Synapse's 'simple' log level also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
+Synapse's 'simple' log level ('verbose' is not a log level, so 'simple' is used) also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
 
 ```xml
-<log level="simple">
+<log level="verbose">
 ```
 
 ### `<log>` — logMediator.xml

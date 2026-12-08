@@ -8,7 +8,7 @@ service /logmediator on httpListener {
         Context ctx = {variables: {}, caller: caller};
         do {
             ctx.variables.user = "alice";
-            log:printDebug(string `event = ${"login"} | user = ${convertToString(ctx.variables.user)}`);
+            log:printDebug(string `event = login | user = ${convertToString(ctx.variables.user)}`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -21,12 +21,12 @@ service /logmediator on httpListener {
     resource function get categories(http:Caller caller) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
-            log:printInfo(string `event = ${"info-event"}`);
-            log:printDebug(string `event = ${"trace-event"}`);
-            log:printDebug(string `event = ${"debug-event"}`);
-            log:printWarn(string `event = ${"warn-event"}`);
-            log:printError(string `event = ${"error-event"}`);
-            log:printError(string `event = ${"fatal-event"}`);
+            log:printInfo(string `event = info-event`);
+            log:printDebug(string `event = trace-event`);
+            log:printDebug(string `event = debug-event`);
+            log:printWarn(string `event = warn-event`);
+            log:printError(string `event = error-event`);
+            log:printError(string `event = fatal-event`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -41,7 +41,7 @@ service /logmediator on httpListener {
         do {
             ctx.payload = {"ping": "pong"};
             // TODO: Synapse's 'full' log level also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values and the current payload are logged. Manual conversion required for full parity.
-            log:printInfo(string `event = ${"full-log"}, Payload: ${convertToString(ctx.payload)}`);
+            log:printInfo(string `event = full-log, Payload: ${convertToString(ctx.payload)}`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -56,10 +56,10 @@ service /logmediator on httpListener {
         do {
             // TODO: Unrecognized log level 'verbose'; falling back to 'simple'.
 
-            // TODO: Synapse's 'simple' log level also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
+            // TODO: Synapse's 'simple' log level ('verbose' is not a log level, so 'simple' is used) also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
 
             // TODO: Unrecognized log category 'SEVERE'; falling back to 'INFO'.
-            log:printInfo(string `event = ${"bad-attrs"}`);
+            log:printInfo(string `event = bad-attrs`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -72,7 +72,7 @@ service /logmediator on httpListener {
     resource function get emptySeparator(http:Caller caller) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
-            log:printInfo(string `a = ${1.toString()}b = ${2.toString()}`);
+            log:printInfo(string `a = 1b = 2`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -88,7 +88,7 @@ service /logmediator on httpListener {
             // TODO: A <log> child other than <property> is not supported; manual conversion required.
             // Original Synapse:
             // <message xmlns="http://ws.apache.org/ns/synapse">not a real log child</message>
-            log:printInfo(string `event = ${"weird"}`);
+            log:printInfo(string `event = weird`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -102,7 +102,7 @@ service /logmediator on httpListener {
         Context ctx = {variables: {}, caller: caller};
         do {
             // TODO: Synapse's 'headers' log level also logs built-in fields (correlation_id and the SOAP header blocks) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
-            log:printInfo(string `event = ${"headers-log"}`);
+            log:printInfo(string `event = headers-log`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -116,6 +116,19 @@ service /logmediator on httpListener {
         Context ctx = {variables: {}, caller: caller};
         do {
             log:printInfo(string `body = ${convertToString(xml `<foo xmlns="http://ws.apache.org/ns/synapse">bar</foo>`)}`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
+
+    resource function get escaping(http:Caller caller) returns error? {
+        Context ctx = {variables: {}, caller: caller};
+        do {
+            log:printInfo(string `quoted = say "hi" \n ${"$"}{x} ${"$"} ${"`"} padded =   spaced   ${"$"} ${"`"} xml = ${convertToString(xml `<code xmlns="http://ws.apache.org/ns/synapse">a${"`"}b ${"$"}{y}</code>`)}`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
