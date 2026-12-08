@@ -124,4 +124,23 @@ service /logmediator on httpListener {
             check respond(ctx);
         }
     }
+
+    resource function get expressions(http:Caller caller) returns error? {
+        Context ctx = {variables: {}, caller: caller};
+        do {
+            ctx.payload = {"getQuote": {"request": {"symbol": "WSO2"}}};
+            // TODO: unsupported function call in expression: 'fn:concat('Stock price - ',get-property('stock_price'))'
+
+            // TODO: unsupported json-eval(...) path in expression (only $ and dotted field paths such as $.a.b are converted): 'json-eval($.items[0].name)'
+
+            // TODO: unsupported get-property(...) call in expression: 'get-property('notSet')'
+            log:printInfo(string `symbol = ${convertToString(check ctx.payload.toJson().getQuote.request.symbol)}, whole = ${convertToString(ctx.payload)}`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
 }

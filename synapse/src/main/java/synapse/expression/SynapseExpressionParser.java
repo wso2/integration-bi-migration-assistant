@@ -18,12 +18,14 @@
 package synapse.expression;
 
 import org.jetbrains.annotations.NotNull;
+import synapse.expression.SynapseExpression.JsonPathExpression;
 import synapse.expression.SynapseExpression.Literal;
 import synapse.expression.SynapseExpression.PropertyExpression;
 import synapse.expression.SynapseExpression.ScopeExpression;
 import synapse.expression.SynapseExpression.UnsupportedCall;
 import synapse.expression.SynapseExpression.XPathExpression;
 
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,8 +37,8 @@ import java.util.regex.Pattern;
  * <p>The forms overlap — an unquoted {@code before} is a valid relative XPath while {@code "before"}
  * is a string literal — so a fixed precedence disambiguate them: quoted string, then boolean, then
  * int, then float, then a {@code $}-prefixed scope reference, and finally a bare XPath rooted at the
- * payload. The XPath tail is never interpreted here; it is kept verbatim for the
- * {@code ballerina/data.xmldata} runtime engine.
+ * payload. Function calls become an {@link UnsupportedCall}. The XPath tail is never interpreted here;
+ * it is kept verbatim for the {@code ballerina/data.xmldata} runtime engine.
  */
 public final class SynapseExpressionParser {
 
@@ -53,6 +55,15 @@ public final class SynapseExpressionParser {
     // silently falling through to parseLiteral as a string.
     private static final Pattern GET_PROPERTY_PATTERN =
             Pattern.compile("get-property\\(\\s*['\"]([^'\"]*)['\"]\\s*\\)");
+
+    private static final String JSON_EVAL_PREFIX = "json-eval(";
+    private static final String JSON_PATH_ROOT = "$";
+    private static final Pattern JSON_EVAL_PATTERN = Pattern.compile("json-eval\\(\\s*(.*?)\\s*\\)", Pattern.DOTALL);
+    private static final Pattern JSON_PATH_FIELD_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_-]*");
+
+    // name(...) or prefix:name(...), e.g. fn:concat('a', 'b') or string-length($ctx:x).
+    private static final Pattern FUNCTION_CALL_PATTERN =
+            Pattern.compile("[A-Za-z_][\\w.-]*(:[A-Za-z_][\\w.-]*)?\\s*\\(.*\\)", Pattern.DOTALL);
 
     private SynapseExpressionParser() {
     }
@@ -145,11 +156,37 @@ public final class SynapseExpressionParser {
             return new Literal(Literal.Kind.STRING, expression);
         }
 
-        if (expression.startsWith("json-eval")) {
-            // TODO: Handle JSON path
+        if (expression.startsWith(JSON_EVAL_PREFIX)) {
+            return parseJsonEval(expression);
+        }
+
+        // As a literal, it would emit the expression's own source text.
+        if (FUNCTION_CALL_PATTERN.matcher(expression).matches()) {
+            return new UnsupportedCall(expression);
         }
 
         return parseLiteral(expression);
+    }
+
+    // Only $ and plain dotted fields; indexes, wildcards and filters are unsupported.
+    @NotNull
+    private static SynapseExpression parseJsonEval(String expression) {
+        Matcher matcher = JSON_EVAL_PATTERN.matcher(expression);
+        if (!matcher.matches()) {
+            return new UnsupportedCall(expression);
+        }
+        String path = matcher.group(1);
+        if (JSON_PATH_ROOT.equals(path)) {
+            return new JsonPathExpression(List.of());
+        }
+        if (!path.startsWith(JSON_PATH_ROOT + ".")) {
+            return new UnsupportedCall(expression);
+        }
+        List<String> fields = List.of(path.substring(JSON_PATH_ROOT.length() + 1).split("\\.", -1));
+        if (!fields.stream().allMatch(field -> JSON_PATH_FIELD_PATTERN.matcher(field).matches())) {
+            return new UnsupportedCall(expression);
+        }
+        return new JsonPathExpression(fields);
     }
 
     // e.g. get-property('ERROR_MESSAGE') -> $ctx:ERROR_MESSAGE, provided ERROR_MESSAGE is actually

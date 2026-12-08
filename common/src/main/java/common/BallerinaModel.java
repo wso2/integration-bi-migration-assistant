@@ -773,11 +773,7 @@ public record BallerinaModel(DefaultPackage defaultPackage, List<Module> modules
                 return "string `" + body() + "`";
             }
 
-            // Escapes the characters with special meaning inside a Ballerina backtick string template
-            // (backtick itself, '$' which would otherwise start an interpolation, and the backslash
-            // escape character itself). For raw text spliced into a template body outside of a ${...}
-            // sub-expression — e.g. a literal label or separator built from untrusted/config-sourced
-            // text — since the template itself performs no escaping of its body.
+            // Escapes `, $ and \ so raw text stays literal inside a template body.
             public static String escapeText(String raw) {
                 return raw.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$");
             }

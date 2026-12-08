@@ -63,6 +63,7 @@ The migration tool currently supports the following Synapse elements:
 | `<property>` (static name only) | response header, status code, or local variable |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
 | `<log>` | `log:print{Info,Debug,Warn,Error}` call (see [Known limitations](#known-limitations) for `level`/`category` coverage) |
+| `json-eval($)` / `json-eval($.a.b)` (in a property or log expression) | `ctx.payload` / `check ctx.payload.toJson().a.b` |
 
 ## Unsupported constructs (TODOs)
 
@@ -87,6 +88,11 @@ translation is surfaced as a TODO so the generated package still builds around t
   the error rather than also responding.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
+- **Unsupported expressions** become an inline `// TODO` comment instead of a value: XPath function
+  calls (e.g. `fn:concat(...)`, `string-length(...)`), `json-eval(...)` paths beyond `$` and plain
+  dotted fields (e.g. `$.items[0].name`, `$..name`), and unresolvable `get-property(...)` calls. A
+  `<log>` property whose expression is unsupported is omitted from the logged message and also recorded
+  in the report.
 
 Every unsupported case is also aggregated into a `migration_report.md` at the package root (source file
 + original Synapse code per entry). The report is written only when there is at least one unsupported

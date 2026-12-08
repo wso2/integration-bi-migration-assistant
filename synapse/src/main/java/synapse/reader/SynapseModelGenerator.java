@@ -357,12 +357,7 @@ public class SynapseModelGenerator {
         return new Property(name, type, scope, value, expression, omElement, action);
     }
 
-    // level and category default to Synapse's own LogMediator defaults (Synapse.DEFAULT_LOG_LEVEL/
-    // DEFAULT_LOG_CATEGORY) when the attribute is blank, and are normalized (level lower-cased, category
-    // upper-cased) so the converter only needs to reject a genuinely unrecognized value rather than
-    // every casing variant. separator uses hasAttribute rather than a blank check: an explicit
-    // separator="" is a deliberate "no separator", distinct from the attribute being absent altogether,
-    // whereas Synapse has no such distinction for level/category.
+    // separator="" means no separator, so it is checked with hasAttribute rather than isBlank.
     @NotNull
     private static Log readLog(Element element) {
         String level = element.getAttribute("level");
@@ -386,9 +381,7 @@ public class SynapseModelGenerator {
         return new Log(level, category, separator, properties, unrecognizedChildren);
     }
 
-    // Synapse authors write literal '\n'/'\t' escape sequences in the separator attribute text (e.g.
-    // separator="\n"); LogMediator#setSeparator unescapes them to a real newline/tab at runtime, so the
-    // reader does the same here.
+    // LogMediator unescapes \n and \t in the separator at runtime.
     private static String unescapeSeparator(String separator) {
         return separator.replace("\\n", "\n").replace("\\t", "\t");
     }

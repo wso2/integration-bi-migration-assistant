@@ -33,20 +33,14 @@ import synapse.model.SynapseType;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * Converts a Synapse {@code <log>} mediator into a {@code log:print*} call. {@code category} and
- * {@code level} are independent: {@code category} selects the Ballerina log function (Ballerina has no
- * trace/fatal level, so {@code TRACE} collapses to {@code printDebug} and {@code FATAL} to
- * {@code printError}; {@code level} selects what the message contains.
- *
- * <p>Only {@code custom} is fully replicated: its message is exactly the listed properties, matching
- * real Synapse. {@code simple}/{@code headers}/{@code full} also log the listed properties plus, for
- * {@code full}, the current payload; the built-in fields real Synapse would add for these levels
- * (To/From/WSAction/SOAPAction/ReplyTo/MessageID/correlation_id for simple/full, SOAP header blocks for
- * headers) have no equivalent in the generated {@code Context} and are surfaced as a to-do instead of
- * silently dropped.
+ * Converts a {@code <log>} mediator to a {@code log:print*} call. {@code category} picks the function
+ * ({@code TRACE} becomes {@code printDebug}, {@code FATAL} becomes {@code printError}); {@code level} picks
+ * the content. Only {@code custom} is exact: the built-in fields of the other levels have no
+ * {@code Context} equivalent and are reported for manual conversion.
  */
 public class LogConverter implements BIRConverter<ScopeContext> {
 
@@ -72,8 +66,7 @@ public class LogConverter implements BIRConverter<ScopeContext> {
 
         String body = properties.body();
         if (FULL_LEVEL.equals(level)) {
-            // ctx.payload is anydata; a string template's ${...} only accepts a basic type, so it must be
-            // converted first, exactly like a non-literal property value is (see propertiesBody).
+            // ${...} needs a basic type, and ctx.payload is anydata.
             String payloadEntry = "Payload: ${"
                     + TypeConverter.convertAnyData("ctx.payload", SynapseType.STRING, context.shared()) + "}";
             body = body.isEmpty() ? payloadEntry : body + separator + payloadEntry;
@@ -88,8 +81,7 @@ public class LogConverter implements BIRConverter<ScopeContext> {
                         Synapse.DEFAULT_LOG_CATEGORY, context)) + "(" + new StringTemplate(body) + ");"));
     }
 
-    // The joined "name = value" text for a <log>'s properties, plus whether building it referenced ctx
-    // so the caller knows whether to ensure ctx is in scope without a second pass over log.properties().
+    // needsContext: whether any property value references ctx.
     private record PropertiesResult(String body, boolean needsContext) {
     }
 
@@ -99,19 +91,31 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         for (Property property : log.properties()) {
             String name = StringTemplate.escapeText(property.name());
             if (property.hasOmElement()) {
-                // An inline XML child value: convert it to its string representation, the same way any
-                // other anydata-typed value logged here is.
                 String xmlLiteral = new XMLTemplate(property.omElement()).toString();
                 parts.add(name + " = ${"
                         + TypeConverter.convertAnyData(xmlLiteral, SynapseType.STRING, context.shared()) + "}");
                 continue;
             }
-            needsContext |= property.hasExpression();
             String raw = property.hasExpression() ? property.expression() : property.value();
-            PropertyConverter.resolveExpression(raw, !property.hasExpression(), SynapseType.STRING, context)
-                    .ifPresent(value -> parts.add(name + " = ${" + value + "}"));
+            Optional<String> value =
+                    PropertyConverter.resolveExpression(raw, !property.hasExpression(), SynapseType.STRING, context);
+            if (value.isEmpty()) {
+                reportUnconvertedProperty(property, context);
+                continue;
+            }
+            needsContext |= property.hasExpression();
+            parts.add(name + " = ${" + value.get() + "}");
         }
         return new PropertiesResult(String.join(escapedSeparator, parts), needsContext);
+    }
+
+    // resolveExpression already emitted the inline comment.
+    private static void reportUnconvertedProperty(Property property, ScopeContext context) {
+        String detail = "The expression of log property '" + property.name() + "' could not be converted; the "
+                + "property is omitted from the logged message. Manual conversion required.";
+        context.shared().reportUnsupported(new UnsupportedEntry("Unsupported log property", "log",
+                context.shared().currentFile(), detail,
+                "<property name=\"" + property.name() + "\" expression=\"" + property.expression() + "\"/>"));
     }
 
     private static String logFunctionFor(String category) {
@@ -123,8 +127,6 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         };
     }
 
-    // Shared by level and category, which validate identically and differ only in the attribute name, the
-    // known-value set, and the fallback.
     private static String normalize(String attribute, String value, Set<String> known, String fallback,
                                      ScopeContext context) {
         if (known.contains(value)) {
@@ -139,9 +141,7 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         return fallback;
     }
 
-    // <log>'s only valid child is <property>; anything else is captured verbatim by the reader
-    // (Synapse.Log#unrecognizedChildren) rather than silently dropped, matching how an unrecognized
-    // mediator/attribute elsewhere in this converter is surfaced instead of ignored.
+    // Synapse allows only <property> under <log>.
     private static void reportUnrecognizedChild(String rawXml, ScopeContext context) {
         String file = context.shared().currentFile();
         String detail = "A <log> child other than <property> is not supported; manual conversion required.";
@@ -150,9 +150,7 @@ public class LogConverter implements BIRConverter<ScopeContext> {
                 new UnsupportedEntry("Unsupported log child", "log", file, detail, rawXml));
     }
 
-    // The built-in fields real Synapse adds for a given non-custom level, per LogMediator's own
-    // getSimpleLogMessage/getHeadersLogMessage: 'headers' only ever adds correlation_id and SOAP header
-    // blocks, never the To/From/etc. set, which is exclusive to 'simple'/'full'.
+    // Per Synapse's LogMediator, 'headers' adds only correlation_id and the SOAP headers.
     private static String missingBuiltinFields(String level) {
         return HEADERS_LEVEL.equals(level)
                 ? "correlation_id and the SOAP header blocks"

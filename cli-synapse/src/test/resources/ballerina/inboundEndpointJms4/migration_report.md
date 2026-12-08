@@ -1,6 +1,16 @@
 # Synapse to Ballerina migration report
 
-9 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
+10 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
+
+## Unsupported log property (1)
+
+### `<log>` — JMSErrorSeq.xml
+
+The expression of log property 'errorCode' could not be converted; the property is omitted from the logged message. Manual conversion required.
+
+```xml
+<property name="errorCode" expression="get-property('ERROR_CODE')"/>
+```
 
 ## Unsupported mediator (2)
 

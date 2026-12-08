@@ -88,4 +88,19 @@
             <respond/>
         </inSequence>
     </resource>
+    <resource methods="GET" uri-template="/expressions">
+        <inSequence>
+            <payloadFactory media-type="json">
+                <format>{"getQuote":{"request":{"symbol":"WSO2"}}}</format>
+            </payloadFactory>
+            <log level="custom">
+                <property name="symbol" expression="json-eval($.getQuote.request.symbol)"/>
+                <property name="whole" expression="json-eval($)"/>
+                <property name="text" expression="fn:concat('Stock price - ',get-property('stock_price'))"/>
+                <property name="first" expression="json-eval($.items[0].name)"/>
+                <property name="unknown" expression="get-property('notSet')"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
 </api>
