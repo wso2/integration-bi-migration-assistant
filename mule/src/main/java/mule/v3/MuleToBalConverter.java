@@ -129,12 +129,17 @@ public class MuleToBalConverter {
         for (MuleRecord exceptionStrategy : ctx.currentFileCtx.configs.globalExceptionStrategies) {
             genBalFuncForGlobalExceptionStrategy(ctx, exceptionStrategy, functions);
         }
+        // Converting a global exception strategy may register a helper, such as toJsonPayload
+        functions.addAll(ctx.currentFileCtx.balConstructs.functions);
 
         // Add global listeners
         List<Listener> listeners = new ArrayList<>();
         for (HTTPListenerConfig httpListenerConfig : ctx.currentFileCtx.configs.httpListenerConfigs.values()) {
             listeners.add(new Listener.HTTPListener(ConversionUtils.convertToBalIdentifier(httpListenerConfig.name()),
-                            getAttrValInt(ctx, httpListenerConfig.port()), httpListenerConfig.host()));
+                    exprFrom(getAttrValInt(ctx, httpListenerConfig.port())),
+                    httpListenerConfig.host().isEmpty() || httpListenerConfig.host().equals("0.0.0.0")
+                            ? Optional.empty()
+                            : Optional.of(exprFrom(getAttrVal(ctx, httpListenerConfig.host())))));
         }
 
         // Add module vars

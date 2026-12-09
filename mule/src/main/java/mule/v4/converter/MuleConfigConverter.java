@@ -58,6 +58,11 @@ import static common.BallerinaModel.TypeBindingPattern;
 import static common.ConversionUtils.exprFrom;
 import static common.ConversionUtils.stmtFrom;
 import static common.ConversionUtils.typeFrom;
+import static mule.common.JsonPayloadLiteral.isJsonMimeType;
+import static mule.common.JsonPayloadLiteral.isJsonText;
+import static mule.common.JsonPayloadLiteral.isPlainText;
+import static mule.common.JsonPayloadLiteral.toBalStringLiteral;
+import static mule.common.JsonPayloadLiteral.toBalJsonLiteral;
 import static mule.v4.Constants.BAL_ERROR_TYPE;
 import static mule.v4.Constants.FUNC_NAME_ASYC_TEMPLATE;
 import static mule.v4.Constants.JMS_CONNECTION_TYPE;
@@ -217,6 +222,22 @@ public class MuleConfigConverter {
         statementList.add(stmtFrom("\n// TODO: if conditions may require some manual adjustments\n"));
         statementList.add(ifElseStmt);
         return statementList;
+    }
+
+    /**
+     * Whether the statements of {@link #convertErrorHandlerRecords} always fail, so nothing placed after them runs.
+     *
+     * @param errHandlerRecords the records of an error handler
+     * @return true if every record ends in a raise-error and one of them handles any error
+     */
+    public static boolean alwaysFails(List<ErrorHandlerRecord> errHandlerRecords) {
+        if (errHandlerRecords.isEmpty()) {
+            return false;
+        }
+        // A single record is converted without its condition, and the last one without a condition is the else
+        ErrorHandlerRecord lastErrRec = errHandlerRecords.getLast();
+        return (errHandlerRecords.size() == 1 || lastErrRec.type().isEmpty() && lastErrRec.when().isEmpty())
+                && errHandlerRecords.stream().allMatch(errRec -> endsWithRaiseError(errRec.errorBlocks()));
     }
 
     private static BallerinaExpression getErrorHandlerRecCondition(Context ctx, ErrorHandlerRecord errRec) {
@@ -545,9 +566,7 @@ public class MuleConfigConverter {
             String balExpr = convertMuleExprToBal(ctx, setVariable.value());
             String type = inferTypeFromBalExpr(balExpr);
 
-            if (!ctx.projectCtx.vars.containsKey(varName)) {
-                ctx.projectCtx.vars.put(varName, type);
-            }
+            ctx.projectCtx.declareVarWrite(varName, type);
 
             var stmt = stmtFrom(String.format("%s.%s = %s;", Constants.VARS_FIELD_ACCESS, varName, balExpr));
             stmts.add(stmt);
@@ -577,14 +596,28 @@ public class MuleConfigConverter {
     private static WorkerStatementResult convertSetPayload(Context ctx, Payload payload) {
         String pyld;
         String type;
+        Optional<String> todo = Optional.empty();
         List<Statement> stmts = new ArrayList<>();
         try {
-            switch (payload.mimeType()) {
-                // TODO: handle other mime types
-                default -> {
-                    pyld = convertMuleExprToBal(ctx, payload.expr());
-                    type = inferTypeFromBalExpr(pyld);
+            boolean isJson = isJsonMimeType(payload.mimeType());
+            boolean isPlainText = isPlainText(payload.expr());
+            Optional<String> jsonLiteral = isJson && isPlainText ? toBalJsonLiteral(payload.expr())
+                    : Optional.empty();
+            if (jsonLiteral.isPresent()) {
+                pyld = jsonLiteral.get();
+                type = "json";
+            } else if (isJson && (!isPlainText || isJsonText(payload.expr()))) {
+                pyld = "%s(%s)".formatted(Constants.FUNC_TO_JSON_PAYLOAD, isPlainText
+                        ? toBalStringLiteral(payload.expr()) : convertMuleExprToBal(ctx, payload.expr()));
+                addToJsonPayloadFunction(ctx);
+                type = "json";
+            } else {
+                if (isJson) {
+                    todo = Optional.of("TODO: value is not valid JSON, so it is kept as a string although "
+                            + "mimeType is " + payload.mimeType());
                 }
+                pyld = convertMuleExprToBal(ctx, payload.expr());
+                type = inferTypeFromBalExpr(pyld);
             }
         } catch (ScriptConversionException e) {
             stmts.add(new Statement.Comment("TODO: failed to convert " + e.getMelExpression()));
@@ -593,11 +626,25 @@ public class MuleConfigConverter {
 
         String payloadVar = String.format(Constants.VAR_PAYLOAD_TEMPLATE,
                 ctx.projectCtx.counters.payloadVarCount++);
-        stmts.add(stmtFrom("\n\n// set payload\n"));
+        stmts.add(stmtFrom("\n\n// set payload\n" + todo.map(comment -> "// " + comment + "\n").orElse("")));
         stmts.add(stmtFrom(String.format("%s %s = %s;", type, payloadVar, pyld)));
         stmts.add(stmtFrom(String.format("%s.payload = %s;", Constants.CONTEXT_REFERENCE,
                 payloadVar)));
         return new WorkerStatementResult(stmts);
+    }
+
+    private static void addToJsonPayloadFunction(Context ctx) {
+        if (ctx.projectCtx.functionExists(Constants.FUNC_TO_JSON_PAYLOAD)) {
+            return;
+        }
+        ctx.currentFileCtx.balConstructs.commonFunctions.put(Constants.FUNC_TO_JSON_PAYLOAD,
+                Function.publicFunction(Constants.FUNC_TO_JSON_PAYLOAD,
+                        List.of(new Parameter(Constants.PAYLOAD_REF, Constants.BAL_ANYDATA_TYPE)), typeFrom("json"),
+                        List.of(new Statement.Comment(
+                                        "Like Mule, text that is not JSON, or is a JSON string, is kept as it is"),
+                                stmtFrom("if payload is string { json|error parsed = payload.fromJsonString(); "
+                                        + "return parsed is json && parsed !is string ? parsed : payload; }"),
+                                stmtFrom("return payload.toJson();"))));
     }
 
     private static WorkerStatementResult convertChoice(Context ctx, Choice choice) {
@@ -706,9 +753,7 @@ public class MuleConfigConverter {
 
         if (target.startsWith(Constants.VARS_FIELD_ACCESS + ".")) {
             String var = target.replace(Constants.VARS_FIELD_ACCESS + ".", "");
-            if (!ctx.projectCtx.vars.containsKey(var)) {
-                ctx.projectCtx.vars.put(var, "string");
-            }
+            ctx.projectCtx.declareVarWrite(var, "string");
         }
 
         if (enricher.innerBlock().isEmpty()) {
@@ -828,7 +873,7 @@ public class MuleConfigConverter {
             String queryPathVarName = "queryPath";
 
             stmts.add(stmtFrom(
-                    "string %s = %s(%s);".formatted(queryPathVarName, pathBuilderFn, String.join(", ", params))));
+                    "string %s = check %s(%s);".formatted(queryPathVarName, pathBuilderFn, String.join(", ", params))));
             List<String> callArgs = new ArrayList<>();
             callArgs.add(queryPathVarName);
             if (headersVar != null) {
@@ -909,6 +954,7 @@ public class MuleConfigConverter {
 
     private static String generateRequestPathBuilder(Context ctx, String todoComment) {
         ctx.addImport(new Import("ballerina", "lang.regexp"));
+        ctx.addImport(new Import("ballerina", "url"));
         String pathParam = "path";
         String uriParam = "uriParams";
         String queryParam = "queryParams";
@@ -918,8 +964,12 @@ public class MuleConfigConverter {
                 foreach var [key, value] in %s.entries() {
                     requestPath = regexp:replaceAll(check regexp:fromString(string `\\{${key}\\}`), requestPath, value);
                 }
+                string[] queryParts = [];
                 foreach var [key, value] in %s.entries() {
-                    requestPath = regexp:replaceAll(check regexp:fromString(string `\\{${key}\\}`), requestPath, value);
+                    queryParts.push(string `${check url:encode(key, "UTF-8")}=${check url:encode(value, "UTF-8")}`);
+                }
+                if queryParts.length() > 0 {
+                    requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
                 }
                 return requestPath;
                 """.formatted(todoComment, pathParam, uriParam, queryParam)));
@@ -930,7 +980,8 @@ public class MuleConfigConverter {
                 List.of(new Parameter(pathParam, BallerinaModel.TypeDesc.BuiltinType.STRING),
                         new Parameter(uriParam, stringMapTD),
                         new Parameter(queryParam, stringMapTD)),
-                BallerinaModel.TypeDesc.BuiltinType.STRING, body));
+                BallerinaModel.TypeDesc.UnionTypeDesc.of(BallerinaModel.TypeDesc.BuiltinType.STRING,
+                        BallerinaModel.TypeDesc.BuiltinType.ERROR), body));
         return functionName;
     }
 
@@ -1084,7 +1135,7 @@ public class MuleConfigConverter {
     private static void declareReferencedVars(Context ctx, String balExpr) {
         Matcher matcher = VARS_REFERENCE_PATTERN.matcher(balExpr);
         while (matcher.find()) {
-            ctx.projectCtx.vars.putIfAbsent(matcher.group(1), "anydata");
+            ctx.projectCtx.declareVarRead(matcher.group(1));
         }
     }
 
@@ -1463,6 +1514,10 @@ public class MuleConfigConverter {
         List<Statement> errorBlocks = convertMuleRegularBlocks(ctx, onErrorPropagate.errorBlocks()).statements();
         stmts.addAll(errorBlocks);
 
+        // A trailing raise-error already fails, and the failure reaches the listener as a 500 response
+        if (endsWithRaiseError(onErrorPropagate.errorBlocks())) {
+            return new WorkerStatementResult(stmts);
+        }
         if (ctx.projectCtx.attributes.containsKey(Constants.HTTP_RESPONSE_REF)) {
             stmts.add(stmtFrom("%s response = <%s>%s.%s;".formatted(Constants.HTTP_RESPONSE_TYPE,
                     Constants.HTTP_RESPONSE_TYPE,
@@ -1475,6 +1530,10 @@ public class MuleConfigConverter {
         }
 
         return new WorkerStatementResult(stmts);
+    }
+
+    private static boolean endsWithRaiseError(List<MuleRecord> blocks) {
+        return !blocks.isEmpty() && blocks.getLast() instanceof RaiseError;
     }
 
     private static WorkerStatementResult convertRaiseError(Context ctx, RaiseError raiseError) {

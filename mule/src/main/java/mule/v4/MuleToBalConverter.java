@@ -92,6 +92,7 @@ import static mule.v4.ConversionUtils.getAttrValInt;
 import static mule.v4.ConversionUtils.getBallerinaAbsolutePath;
 import static mule.v4.ConversionUtils.getBallerinaResourcePath;
 import static mule.v4.ConversionUtils.insertLeadingSlash;
+import static mule.v4.converter.MuleConfigConverter.alwaysFails;
 import static mule.v4.converter.MuleConfigConverter.convertErrorHandlerRecords;
 import static mule.v4.converter.MuleConfigConverter.convertHttpResponseBody;
 import static mule.v4.converter.MuleConfigConverter.convertHttpResponseHeaderMap;
@@ -193,11 +194,16 @@ public class MuleToBalConverter {
             genBalFuncForGlobalErrorHandler(ctx, errorHandler, functions);
             functions.addAll(ctx.currentFileCtx.balConstructs.functions); // TODO: this is a hack.
         }
+        // Converting a global error handler may register a common helper, such as toJsonPayload
+        functions.addAll(ctx.currentFileCtx.balConstructs.commonFunctions.values());
 
         // Add global HTTP listeners from configs
         for (HTTPListenerConfig httpListenerConfig : ctx.currentFileCtx.configs.httpListenerConfigs.values()) {
             listeners.add(new Listener.HTTPListener(convertToBalIdentifier(httpListenerConfig.name()),
-                    getAttrValInt(ctx, httpListenerConfig.port()), httpListenerConfig.host()));
+                    exprFrom(getAttrValInt(ctx, httpListenerConfig.port())),
+                    httpListenerConfig.host().isEmpty() || httpListenerConfig.host().equals("0.0.0.0")
+                            ? Optional.empty()
+                            : Optional.of(exprFrom(getAttrVal(ctx, httpListenerConfig.host())))));
         }
 
         // Add module vars
@@ -671,6 +677,16 @@ public class MuleToBalConverter {
         services.add(service);
     }
 
+    private static String uniqueWorkingDirConfigName(Context ctx, String configRef) {
+        // Config.toml cannot set a configurable whose name needs escaping, e.g. file\-configWorkingDir
+        String baseName = escapeIdentifier(configRef + "WorkingDir");
+        String name = baseName;
+        for (int suffix = 2; ctx.projectCtx.configurableVarExists(convertToBalIdentifier(name)); suffix++) {
+            name = baseName + "_" + suffix;
+        }
+        return name;
+    }
+
     private static void genFileListenerSource(Context ctx, Flow flow, FileListener fileListener,
                                               Collection<Service> services, List<Listener> listeners) {
         ctx.inServiceGen = true;
@@ -686,8 +702,11 @@ public class MuleToBalConverter {
             ctx.logger.logSevere("failed to find the file config: " + fileListener.configRef());
         }
 
-        String workingDirVar = convertToBalIdentifier(fileListener.configRef() + "WorkingDir");
-        ConversionUtils.addConfigVarEntry(ctx, workingDirVar, fileConfig != null ? fileConfig.workingDir() : null);
+        String workingDirConfigName = ctx.projectCtx.fileWorkingDirConfigNames.computeIfAbsent(
+                fileListener.configRef(), configRef -> uniqueWorkingDirConfigName(ctx, configRef));
+        ConversionUtils.addConfigVarEntry(ctx, workingDirConfigName,
+                fileConfig != null ? fileConfig.workingDir() : null);
+        String workingDirVar = convertToBalIdentifier(workingDirConfigName);
 
         String listenerName = convertToBalIdentifier(fileListener.configRef());
 
@@ -751,7 +770,7 @@ public class MuleToBalConverter {
     }
 
     private static String getFileNamePattern(FileListener fileListener) {
-        return ConversionUtils.convertGlobToRegex(fileListener.matcher().filenamePattern());
+        return ConversionUtils.convertGlobToRegex(fileListener.matcher().filenamePattern()).replace("\\", "\\\\");
     }
 
     private static @NotNull List<String> fileListenerTodoComments(FileListener fileListener) {
@@ -1024,15 +1043,19 @@ public class MuleToBalConverter {
                 Constants.ATTRIBUTES_REF, Constants.HTTP_RESPONSE_REF, interceptedResponse,
                 sharedCorrelationIdField(ctx))));
         errorHandler.ifPresent(handler -> body.addAll(convertErrorHandler(ctx, handler)));
-        httpErrorResponse.flatMap(HttpResponse::body)
-                .ifPresent(bodyScript -> body.addAll(convertHttpResponseBody(ctx, bodyScript)));
-        body.add(setPayloadIfSet());
-        httpErrorResponse.ifPresent(response -> {
-            body.addAll(convertHttpResponseHeaders(ctx, response.headers(), interceptedResponse));
-            body.addAll(convertHttpResponseStatusCode(ctx, response.statusCode(), interceptedResponse));
-        });
-        body.add(stmtFrom("return <%s>%s.%s;".formatted(HTTP_RESPONSE_TYPE,
-                Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF)));
+        // A handler that always fails returns its error from the interceptor, so the response is never built
+        if (errorHandler.filter(handler -> handler.ref().isEmpty() && alwaysFails(handler.errorHandlers()))
+                .isEmpty()) {
+            httpErrorResponse.flatMap(HttpResponse::body)
+                    .ifPresent(bodyScript -> body.addAll(convertHttpResponseBody(ctx, bodyScript)));
+            body.add(setPayloadIfSet());
+            httpErrorResponse.ifPresent(response -> {
+                body.addAll(convertHttpResponseHeaders(ctx, response.headers(), interceptedResponse));
+                body.addAll(convertHttpResponseStatusCode(ctx, response.statusCode(), interceptedResponse));
+            });
+            body.add(stmtFrom("return <%s>%s.%s;".formatted(HTTP_RESPONSE_TYPE,
+                    Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF)));
+        }
 
         List<Parameter> parameters = List.of(
                 new Parameter("requestContext", typeFrom("http:RequestContext")),
@@ -1069,7 +1092,7 @@ public class MuleToBalConverter {
         List<RecordField> contextRecFields = new ArrayList<>();
         contextRecFields.add(new RecordField(Constants.PAYLOAD_REF, BAL_ANYDATA_TYPE, exprFrom("()")));
 
-        if (!ctx.projectCtx.vars.isEmpty()) {
+        if (!ctx.projectCtx.vars.isEmpty() || ctx.projectCtx.readsVarsContainer) {
             contextRecFields.add(new RecordField(Constants.VARS_REF, typeFrom(Constants.VARS_TYPE),
                     exprFrom("{}")));
             List<RecordField> varRecFields = new ArrayList<>();
