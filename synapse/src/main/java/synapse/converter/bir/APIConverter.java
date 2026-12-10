@@ -29,6 +29,7 @@ import synapse.model.Synapse.Api;
 import synapse.model.Synapse.SynapseNode;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -47,6 +48,7 @@ public class APIConverter implements BIRConverter<ConversionContext> {
     private static final String ANY_METHOD = "'default";
     private static final String CALLER_PARAM = "caller";
     private static final String REQUEST_PARAM = "request";
+    private static final String FALLBACK_REQUEST_PARAM = "httpRequest";
 
     // Accessors whose HTTP method may carry a request body, so the generated resource takes an
     // http:Request parameter. GET, HEAD and OPTIONS are excluded. default (any method) is included and
@@ -78,9 +80,11 @@ public class APIConverter implements BIRConverter<ConversionContext> {
 
         ResourceContext resourceContext = new ResourceContext(context);
         resourceContext.initContext();
-        if (REQUEST_BODY_METHODS.contains(method)) {
-            parameters.add(new Parameter(REQUEST_PARAM, new TypeDesc.BallerinaType("http:Request")));
-            resourceContext.statements().add(new Statement.BallerinaStatement("check emitPayload(ctx, request);"));
+        String requestParam = requestParamName(resource);
+        boolean readsBody = REQUEST_BODY_METHODS.contains(method);
+        if (readsBody) {
+            resourceContext.statements().add(
+                    new Statement.BallerinaStatement("check emitPayload(ctx, " + requestParam + ");"));
         }
 
         if (resource.inSequence() != null) {
@@ -89,11 +93,31 @@ public class APIConverter implements BIRConverter<ConversionContext> {
 
         FaultSequenceConverter.wrap(resourceContext, context, resource.faultSequenceRef(), "faultSequence",
                 "resource", true);
+        resourceContext.seedMessageInfoFromRequest(requestParam);
+        if (readsBody || resourceContext.usesMessageInfo()) {
+            parameters.add(new Parameter(requestParam, new TypeDesc.BallerinaType("http:Request")));
+        }
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         String path = resource.matchAnyPath() ? ANY_PATH : buildResourcePath(resource.path());
         return new Resource(method, path, parameters,
                 Optional.of(new TypeDesc.BallerinaType("error?")), resourceContext.statements());
+    }
+
+    // Query and path parameters are named after their keys, so the request parameter gives way to both.
+    private static String requestParamName(synapse.model.Synapse.Resource resource) {
+        Set<String> takenNames = new HashSet<>(resource.queryParams());
+        for (String segment : resource.path().split("/")) {
+            pathParamName(segment).ifPresent(takenNames::add);
+        }
+        if (!takenNames.contains(REQUEST_PARAM)) {
+            return REQUEST_PARAM;
+        }
+        String name = FALLBACK_REQUEST_PARAM;
+        for (int suffix = 2; takenNames.contains(name); suffix++) {
+            name = FALLBACK_REQUEST_PARAM + suffix;
+        }
+        return name;
     }
 
     private static String buildResourcePath(String synapsePath) {
@@ -102,13 +126,15 @@ public class APIConverter implements BIRConverter<ConversionContext> {
             if (segment.isEmpty()) {
                 continue;
             }
-            if (segment.startsWith("{") && segment.endsWith("}")) {
-                String paramName = segment.substring(1, segment.length() - 1);
-                segments.add("[string " + paramName + "]");
-            } else {
-                segments.add(segment);
-            }
+            segments.add(pathParamName(segment).map(name -> "[string " + name + "]").orElse(segment));
         }
         return segments.isEmpty() ? ROOT_RESOURCE_PATH : String.join("/", segments);
+    }
+
+    private static Optional<String> pathParamName(String segment) {
+        if (segment.startsWith("{") && segment.endsWith("}")) {
+            return Optional.of(segment.substring(1, segment.length() - 1));
+        }
+        return Optional.empty();
     }
 }

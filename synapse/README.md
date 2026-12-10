@@ -62,13 +62,15 @@ The migration tool currently supports the following Synapse elements:
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
+| `<log>` | `log:print{Info,Debug,Warn,Error}` call (see [Known limitations](#known-limitations) for `level`/`category` coverage) |
+| `json-eval($)` / `json-eval($.a.b)` (in a property or log expression) | `ctx.payload` / `check ctx.payload.toJson().a.b` |
 
 ## Unsupported constructs (TODOs)
 
 The migration never aborts on an unsupported construct. Instead, every construct with no Ballerina
 translation is surfaced as a TODO so the generated package still builds around the supported parts:
 
-- **Unsupported mediators** (e.g. `<log>`, `<filter>`, `<switch>`, `<call>`) become a `// TODO` comment
+- **Unsupported mediators** (e.g. `<filter>`, `<switch>`, `<call>`) become a `// TODO` comment
   in the generated function body, carrying the original Synapse XML and its source file. For a
   control-flow wrapper (`<filter>`, `<switch>`, `<foreach>`, `<iterate>`, `<aggregate>`, `<clone>`), the supported
   mediators nested in its branches are still converted best-effort (the wrapper's control flow is not
@@ -86,6 +88,12 @@ translation is surfaced as a TODO so the generated package still builds around t
   the error rather than also responding.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
+- **Unsupported expressions** become an inline `// TODO` comment instead of a value: XPath function
+  calls (e.g. `fn:concat(...)`, `string-length(...)`), `json-eval(...)` paths beyond `$` and plain
+  dotted fields (e.g. `$.items[0].name`, `$..name`), and unresolvable `get-property(...)` calls. In a
+  `<property>` mediator this inline TODO is the only signal: there is no `migration_report.md` entry, so
+  check the generated code for it. A `<log>` property whose expression is unsupported is omitted from
+  the logged message and also recorded in the report.
 
 Every unsupported case is also aggregated into a `migration_report.md` at the package root (source file
 + original Synapse code per entry). The report is written only when there is at least one unsupported
@@ -132,8 +140,18 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
 
 ## Known limitations
 
-- `<proxy>` services, `<log>`, `<filter>` and other mediators/artifacts are not converted, but they no
+- `<proxy>` services, `<filter>` and other mediators/artifacts are not converted, but they no
   longer fail the migration: they are surfaced as TODOs (see [Unsupported constructs](#unsupported-constructs-todos)).
+- A `<log>`'s `level="custom"` is fully converted: its message is exactly its listed `<property>`
+  values, joined by `separator` (matching real Synapse, which logs these regardless of level).
+  `level="simple"`/`"full"` prefix them with MI's built-in fields (`To`, `MessageID`, `correlation_id`,
+  `Direction`) and `"headers"` with `correlation_id`, taken from a `MessageInfo` the resource seeds from
+  its HTTP request (`correlation_id` honours an incoming `activityid` header). `"full"` appends the
+  payload as MI does: JSON as `Payload: …`, anything else inside MI's SOAP `Envelope: …`. A jms/file
+  inbound endpoint has no request path, so its `To` is logged empty and reported. SOAP header blocks
+  are not logged. MI 4.4's `<message>` template and `logMessageID`/`logFullPayload` attributes are not
+  converted yet; they are reported as TODOs. `category`'s severity maps onto Ballerina's `log` module one-for-one
+  except `TRACE` (→ `printDebug`) and `FATAL` (→ `printError`), which the module has no equivalent for.
 - `<outSequence>` (the out flow) is not yet migrated. `<faultSequence>` (the error flow) is now
   supported — an unresolved `key="…"` reference or a resource with no fault sequence at all falls back
   to the project-level default and is reported if unresolved.

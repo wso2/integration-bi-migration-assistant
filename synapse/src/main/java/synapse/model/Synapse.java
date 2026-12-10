@@ -33,6 +33,10 @@ public record Synapse() {
     // than only once discovered while converting a fault handler.
     public static final String ERROR_MESSAGE_PROPERTY = "ERROR_MESSAGE";
 
+    // Synapse's LogMediator defaults, shared by the reader and the converter's fallback.
+    public static final String DEFAULT_LOG_LEVEL = "simple";
+    public static final String DEFAULT_LOG_CATEGORY = "INFO";
+
     public record Api(Kind kind, String name, String context, List<SynapseNode> resources)
             implements SynapseNode {
         public Api(String name, String context, List<SynapseNode> resources) {
@@ -157,6 +161,25 @@ public record Synapse() {
         }
     }
 
+    // <log level="simple|headers|full|custom" category="INFO|TRACE|DEBUG|WARN|ERROR|FATAL"
+    //      separator="string">
+    //   <property name="key" value="literal" | expression="xpath-or-json-eval"/>*
+    //   <message>template with ${...}</message>?            (MI 4.4+)
+    // </log>
+    // level and category are normalized at read time. messageTemplate holds the raw XML of an MI 4.4
+    // <message>, unsupportedAttributes the raw name="value" of logMessageID/logFullPayload, and
+    // unrecognizedChildren the raw XML of any other child, all for reporting.
+    public record Log(Kind kind, String level, String category, String separator, List<Property> properties,
+                      Optional<String> messageTemplate, List<String> unsupportedAttributes,
+                      List<String> unrecognizedChildren) implements SynapseNode {
+        public Log(String level, String category, String separator, List<Property> properties,
+                   Optional<String> messageTemplate, List<String> unsupportedAttributes,
+                   List<String> unrecognizedChildren) {
+            this(Kind.LOG, level, category, separator, properties, messageTemplate, unsupportedAttributes,
+                    unrecognizedChildren);
+        }
+    }
+
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently
     // dropped. rawXml is the serialized Synapse element; children holds any nested mediators recognised
     // inside a control-flow wrapper (e.g. a <filter>'s <then>/<else>) so they can still be converted.
@@ -218,6 +241,7 @@ public record Synapse() {
         PROPERTY,
         SEQUENCE_MEDIATOR,
         CLASS_MEDIATOR,
+        LOG,
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
         INBOUND_ENDPOINT

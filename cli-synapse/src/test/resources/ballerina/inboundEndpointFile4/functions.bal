@@ -1,23 +1,19 @@
 import ballerina/http;
+import ballerina/log;
 
-function FileErrorSequence() returns error? {
-    // TODO: Unsupported Synapse mediator '<log>' (from FileErrorSequence.xml). Mediator not supported; manual conversion required.
-    // Original Synapse:
-    // <log category="ERROR" xmlns="http://ws.apache.org/ns/synapse">
-    //         <message>File processing failed: ${properties.synapse.ERROR_MESSAGE}</message>
-    //     </log>
+function FileErrorSequence(Context ctx) returns error? {
+    log:printError(string `message = File processing failed, errorMessage = ${convertToString(ctx.variables.ERROR_MESSAGE)}`);
 }
 
 function FileProcessSequence() returns error? {
-    // TODO: Unsupported Synapse mediator '<log>' (from FileProcessSequence.xml). Mediator not supported; manual conversion required.
-    // Original Synapse:
-    // <log category="INFO" logFullPayload="true" xmlns="http://ws.apache.org/ns/synapse">
-    //         <message>File received and processing complete</message>
-    //     </log>
-
+    log:printInfo(string `message = File received and processing complete`);
     // TODO: Unsupported Synapse mediator '<drop>' (from FileProcessSequence.xml). Mediator not supported; manual conversion required.
     // Original Synapse:
     // <drop xmlns="http://ws.apache.org/ns/synapse"/>
+}
+
+function convertToString(anydata v) returns string {
+    return v.toString();
 }
 
 function respond(Context ctx) returns error? {

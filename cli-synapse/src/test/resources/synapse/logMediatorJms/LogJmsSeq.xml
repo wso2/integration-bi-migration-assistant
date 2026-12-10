@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="LogJmsSeq">
+    <log level="simple">
+        <property name="event" value="jms-received"/>
+    </log>
+    <drop/>
+</sequence>

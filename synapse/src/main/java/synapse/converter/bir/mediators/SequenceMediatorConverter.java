@@ -50,6 +50,11 @@ public class SequenceMediatorConverter implements BIRConverter<ScopeContext> {
             return;
         }
         List<Expression> args = new ArrayList<>();
+        if (metadata.logsToAddress()) {
+            context.markLogsToAddress();
+        } else if (metadata.usesMessageInfo()) {
+            context.markUsesMessageInfo();
+        }
         if (metadata.usesContext()) {
             context.ensureContextAvailable();
             args.add(new Expression.VariableReference("ctx"));
