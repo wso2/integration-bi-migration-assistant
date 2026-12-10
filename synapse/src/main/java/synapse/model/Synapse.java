@@ -164,14 +164,19 @@ public record Synapse() {
     // <log level="simple|headers|full|custom" category="INFO|TRACE|DEBUG|WARN|ERROR|FATAL"
     //      separator="string">
     //   <property name="key" value="literal" | expression="xpath-or-json-eval"/>*
+    //   <message>template with ${...}</message>?            (MI 4.4+)
     // </log>
-    // level and category are normalized at read time. unrecognizedChildren holds the raw XML of any
-    // non-<property> child, for reporting.
+    // level and category are normalized at read time. messageTemplate holds the raw XML of an MI 4.4
+    // <message>, unsupportedAttributes the raw name="value" of logMessageID/logFullPayload, and
+    // unrecognizedChildren the raw XML of any other child, all for reporting.
     public record Log(Kind kind, String level, String category, String separator, List<Property> properties,
-                       List<String> unrecognizedChildren) implements SynapseNode {
+                      Optional<String> messageTemplate, List<String> unsupportedAttributes,
+                      List<String> unrecognizedChildren) implements SynapseNode {
         public Log(String level, String category, String separator, List<Property> properties,
+                   Optional<String> messageTemplate, List<String> unsupportedAttributes,
                    List<String> unrecognizedChildren) {
-            this(Kind.LOG, level, category, separator, properties, unrecognizedChildren);
+            this(Kind.LOG, level, category, separator, properties, messageTemplate, unsupportedAttributes,
+                    unrecognizedChildren);
         }
     }
 

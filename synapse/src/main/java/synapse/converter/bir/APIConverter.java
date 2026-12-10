@@ -47,6 +47,7 @@ public class APIConverter implements BIRConverter<ConversionContext> {
     private static final String ANY_METHOD = "'default";
     private static final String CALLER_PARAM = "caller";
     private static final String REQUEST_PARAM = "request";
+    private static final String FALLBACK_REQUEST_PARAM = "httpRequest";
 
     // Accessors whose HTTP method may carry a request body, so the generated resource takes an
     // http:Request parameter. GET, HEAD and OPTIONS are excluded. default (any method) is included and
@@ -78,9 +79,12 @@ public class APIConverter implements BIRConverter<ConversionContext> {
 
         ResourceContext resourceContext = new ResourceContext(context);
         resourceContext.initContext();
-        if (REQUEST_BODY_METHODS.contains(method)) {
-            parameters.add(new Parameter(REQUEST_PARAM, new TypeDesc.BallerinaType("http:Request")));
-            resourceContext.statements().add(new Statement.BallerinaStatement("check emitPayload(ctx, request);"));
+        // A query parameter is named after its query key, so the request parameter gives way.
+        String requestParam = resource.queryParams().contains(REQUEST_PARAM) ? FALLBACK_REQUEST_PARAM : REQUEST_PARAM;
+        boolean readsBody = REQUEST_BODY_METHODS.contains(method);
+        if (readsBody) {
+            resourceContext.statements().add(
+                    new Statement.BallerinaStatement("check emitPayload(ctx, " + requestParam + ");"));
         }
 
         if (resource.inSequence() != null) {
@@ -89,6 +93,10 @@ public class APIConverter implements BIRConverter<ConversionContext> {
 
         FaultSequenceConverter.wrap(resourceContext, context, resource.faultSequenceRef(), "faultSequence",
                 "resource", true);
+        resourceContext.seedMessageInfoFromRequest(requestParam);
+        if (readsBody || resourceContext.usesMessageInfo()) {
+            parameters.add(new Parameter(requestParam, new TypeDesc.BallerinaType("http:Request")));
+        }
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         String path = resource.matchAnyPath() ? ANY_PATH : buildResourcePath(resource.path());

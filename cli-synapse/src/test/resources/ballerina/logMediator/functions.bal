@@ -1,4 +1,10 @@
 import ballerina/http;
+import ballerina/uuid;
+import ballerina/log;
+
+function LogSequence(Context ctx) returns error? {
+    log:printInfo(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request, event = from-sequence`);
+}
 
 function convertToString(anydata v) returns string {
     return v.toString();
@@ -28,4 +34,36 @@ function emitPayload(Context ctx, http:Request request) returns error? {
     } else {
         ctx.payload = check request.getBinaryPayload();
     }
+}
+
+function newMessageInfo(http:Request request) returns MessageInfo {
+    string id = uuid:createType4AsString();
+    string|http:HeaderNotFoundError activityId = request.getHeader("activityid");
+    return {id, to: request.rawPath, correlationId: activityId is string ? activityId : id};
+}
+
+function messageInfo(Context ctx) returns MessageInfo {
+    MessageInfo? message = ctx.message;
+    if message is MessageInfo {
+        return message;
+    }
+    string id = uuid:createType4AsString();
+    MessageInfo created = {id, to: "", correlationId: id};
+    ctx.message = created;
+    return created;
+}
+
+function fullLogPayload(anydata payload) returns string {
+    string content = "";
+    if payload is byte[] {
+        content = xml `<ns:binary xmlns:ns="http://ws.apache.org/commons/ns/payload">${payload.toBase64()}</ns:binary>`.toString();
+    } else if payload is map<anydata>|anydata[] {
+        return "Payload: " + payload.toJsonString();
+    } else if payload is string {
+        content = xml `<text xmlns="http://ws.apache.org/commons/ns/payload">${payload}</text>`.toString();
+    } else if payload !is () {
+        content = payload.toString();
+    }
+    string body = content == "" ? "<soapenv:Body/>" : "<soapenv:Body>" + content + "</soapenv:Body>";
+    return "Envelope: <?xml version='1.0' encoding='utf-8'?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\">" + body + "</soapenv:Envelope>";
 }

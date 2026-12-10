@@ -52,7 +52,7 @@ public class SequenceConverter implements BIRConverter<ConversionContext> {
         MediatorConverters.convertMediators(sequence.mediators(), sequenceContext);
         boolean usesContext = sequenceContext.hasContextParam();
         context.addSequenceMetadata(new ConversionContext.SequenceMetadata(
-                sequence.name(), sequenceContext.isResponded(), usesContext));
+                sequence.name(), sequenceContext.isResponded(), usesContext, sequenceContext.usesMessageInfo()));
         context.addImports(ConversionContext.FUNCTIONS_BAL_FILE, sequenceContext.importStatements());
         List<Parameter> params = new ArrayList<>();
         if (usesContext) {

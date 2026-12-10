@@ -80,6 +80,7 @@ public class ConversionContext {
     private JavaSourceResolver javaSourceResolver = new JavaSourceResolver(List.of());
     private String currentFile = "";
     private boolean sharedListenerDeclared;
+    private boolean messageInfoUsed;
 
     public void setDependencyGraph(DependencyGraph dependencyGraph) {
         this.dependencyGraph = dependencyGraph;
@@ -253,6 +254,15 @@ public class ConversionContext {
         return records;
     }
 
+    public void setMessageInfoUsed() {
+        messageInfoUsed = true;
+    }
+
+    // Whether any scope reads the message's built-in fields, so the MessageInfo record and helpers are emitted.
+    public boolean messageInfoUsed() {
+        return messageInfoUsed;
+    }
+
     public void addSequenceMetadata(SequenceMetadata metadata) {
         sequenceMetadata.put(metadata.name(), metadata);
     }
@@ -333,8 +343,10 @@ public class ConversionContext {
     // carry the http:Caller a respond needs). Both are transitive — reaching a called sequence that
     // responds / sets a property propagates during conversion — so a call site can decide across chains
     // whether to check the call and pass ctx. Only mediators actually reached count: a mediator left
-    // unreached after a respond, say, is not recorded.
-    public record SequenceMetadata(String name, boolean containsRespond, boolean usesContext) {
+    // unreached after a respond, say, is not recorded. usesMessageInfo is whether it reads the message's
+    // built-in fields, so a calling resource seeds them.
+    public record SequenceMetadata(String name, boolean containsRespond, boolean usesContext,
+                                   boolean usesMessageInfo) {
     }
 
     // Types and scope of a Synapse property, retained per property name so the generated Context record

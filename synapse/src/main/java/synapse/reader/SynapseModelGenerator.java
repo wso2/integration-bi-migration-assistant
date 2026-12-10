@@ -70,6 +70,8 @@ public class SynapseModelGenerator {
     private static final String PROPERTY_TAG = "property";
     private static final String LOG_TAG = "log";
     private static final String DEFAULT_LOG_SEPARATOR = ", ";
+    private static final String LOG_MESSAGE_TAG = "message";
+    private static final List<String> UNSUPPORTED_LOG_ATTRIBUTES = List.of("logMessageID", "logFullPayload");
     private static final String FORMAT_TAG = "format";
     private static final String CLASS_TAG = "class";
     private static final String INBOUND_ENDPOINT_TAG = "inboundEndpoint";
@@ -370,15 +372,23 @@ public class SynapseModelGenerator {
                 ? unescapeSeparator(element.getAttribute("separator")) : DEFAULT_LOG_SEPARATOR;
 
         List<Property> properties = new ArrayList<>();
+        Optional<String> messageTemplate = Optional.empty();
         List<String> unrecognizedChildren = new ArrayList<>();
         for (Element child : childElements(element)) {
             if (PROPERTY_TAG.equals(child.getTagName())) {
                 properties.add(readProperty(child));
+            } else if (LOG_MESSAGE_TAG.equals(child.getTagName()) && messageTemplate.isEmpty()) {
+                messageTemplate = Optional.of(serializeElement(child));
             } else {
                 unrecognizedChildren.add(serializeElement(child));
             }
         }
-        return new Log(level, category, separator, properties, unrecognizedChildren);
+        List<String> unsupportedAttributes = UNSUPPORTED_LOG_ATTRIBUTES.stream()
+                .filter(element::hasAttribute)
+                .map(name -> name + "=\"" + element.getAttribute(name) + "\"")
+                .toList();
+        return new Log(level, category, separator, properties, messageTemplate, unsupportedAttributes,
+                unrecognizedChildren);
     }
 
     // LogMediator unescapes \n and \t in the separator at runtime.

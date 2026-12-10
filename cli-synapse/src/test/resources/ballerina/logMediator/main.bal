@@ -36,12 +36,11 @@ service /logmediator on httpListener {
         }
     }
 
-    resource function get full(http:Caller caller) returns error? {
-        Context ctx = {variables: {}, caller: caller};
+    resource function get full(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
         do {
             ctx.payload = {"ping": "pong"};
-            // TODO: Synapse's 'full' log level also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values and the current payload are logged. Manual conversion required for full parity.
-            log:printInfo(string `event = full-log, Payload: ${convertToString(ctx.payload)}`);
+            log:printInfo(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request, event = full-log, ${fullLogPayload(ctx.payload)}`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -51,15 +50,17 @@ service /logmediator on httpListener {
         }
     }
 
-    resource function get invalid(http:Caller caller) returns error? {
-        Context ctx = {variables: {}, caller: caller};
+    resource function get invalid(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
         do {
             // TODO: Unrecognized log level 'verbose'; falling back to 'simple'.
-
-            // TODO: Synapse's 'simple' log level ('verbose' is not a log level, so 'simple' is used) also logs built-in fields (To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
+            // Original Synapse:
+            // <log level="verbose">
 
             // TODO: Unrecognized log category 'SEVERE'; falling back to 'INFO'.
-            log:printInfo(string `event = bad-attrs`);
+            // Original Synapse:
+            // <log category="SEVERE">
+            log:printInfo(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request, event = bad-attrs`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -85,9 +86,9 @@ service /logmediator on httpListener {
     resource function get unrecognizedChild(http:Caller caller) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
-            // TODO: A <log> child other than <property> is not supported; manual conversion required.
+            // TODO: A <log> child other than <property> or <message> is not supported; manual conversion required.
             // Original Synapse:
-            // <message xmlns="http://ws.apache.org/ns/synapse">not a real log child</message>
+            // <foo xmlns="http://ws.apache.org/ns/synapse">not a real log child</foo>
             log:printInfo(string `event = weird`);
             check respond(ctx);
         } on fail error err {
@@ -98,11 +99,10 @@ service /logmediator on httpListener {
         }
     }
 
-    resource function get headers(http:Caller caller) returns error? {
-        Context ctx = {variables: {}, caller: caller};
+    resource function get headers(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
         do {
-            // TODO: Synapse's 'headers' log level also logs built-in fields (correlation_id and the SOAP header blocks) that have no equivalent in the generated Context; only the listed <property> values are logged. Manual conversion required for full parity.
-            log:printInfo(string `event = headers-log`);
+            log:printInfo(string `correlation_id : ${messageInfo(ctx).correlationId}, event = headers-log`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
@@ -148,6 +148,72 @@ service /logmediator on httpListener {
 
             // TODO: unsupported get-property(...) call in expression: 'get-property('notSet')'
             log:printInfo(string `symbol = ${convertToString(check ctx.payload.toJson().getQuote.request.symbol)}, whole = ${convertToString(ctx.payload)}`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
+
+    resource function get viaSequence(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
+        do {
+            check LogSequence(ctx);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
+
+    resource function post fullPost(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
+        do {
+            check emitPayload(ctx, request);
+            log:printInfo(string `To: ${messageInfo(ctx).to} | MessageID: urn:uuid:${messageInfo(ctx).id} | correlation_id: ${messageInfo(ctx).correlationId} | Direction: request | event = full-log | ${fullLogPayload(ctx.payload)}`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
+
+    resource function get template(http:Caller caller, http:Request request) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(request)};
+        do {
+            // TODO: MI 4.4's <message> template is not supported and is omitted from the logged message. Manual conversion required.
+            // Original Synapse:
+            // <message xmlns="http://ws.apache.org/ns/synapse">Order ${payload.id}</message>
+
+            // TODO: MI 4.4's log attribute logMessageID="true" is not supported and is ignored. Manual conversion required.
+            // Original Synapse:
+            // <log logMessageID="true">
+
+            // TODO: MI 4.4's log attribute logFullPayload="true" is not supported and is ignored. Manual conversion required.
+            // Original Synapse:
+            // <log logFullPayload="true">
+
+            // TODO: unsupported function call in expression: ''
+            log:printWarn(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
+
+    resource function get queryNamedRequest(string request, http:Caller caller, http:Request httpRequest) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(httpRequest)};
+        do {
+            log:printInfo(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request, event = query-named-request`);
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);

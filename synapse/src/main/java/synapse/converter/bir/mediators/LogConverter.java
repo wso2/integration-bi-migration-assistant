@@ -39,8 +39,8 @@ import java.util.Set;
 /**
  * Converts a {@code <log>} mediator to a {@code log:print*} call. {@code category} picks the function
  * ({@code TRACE} becomes {@code printDebug}, {@code FATAL} becomes {@code printError}); {@code level} picks
- * the content. Only {@code custom} is exact: the built-in fields of the other levels have no
- * {@code Context} equivalent and are reported for manual conversion.
+ * the content, in MI's order: built-in fields, then the properties, then (for {@code full}) the payload.
+ * Built-in fields come from {@code messageInfo(ctx)}, seeded from the HTTP request by the resource.
  */
 public class LogConverter implements BIRConverter<ScopeContext> {
 
@@ -57,28 +57,62 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         Log log = (Log) node;
         String level = normalize("level", log.level(), KNOWN_LEVELS, Synapse.DEFAULT_LOG_LEVEL, context);
         log.unrecognizedChildren().forEach(child -> reportUnrecognizedChild(child, context));
+        log.messageTemplate().ifPresent(rawXml -> reportUnsupportedFeature("MI 4.4's <message> template is "
+                + "not supported and is omitted from the logged message.", rawXml, context));
+        log.unsupportedAttributes().forEach(attribute -> reportUnsupportedFeature("MI 4.4's log attribute "
+                + attribute + " is not supported and is ignored.", "<log " + attribute + ">", context));
 
         String separator = StringTemplate.escapeText(log.separator());
         PropertiesResult properties = propertiesBody(log, separator, context);
-        if (FULL_LEVEL.equals(level) || properties.needsContext()) {
+        if (properties.needsContext()) {
             context.ensureContextAvailable();
         }
 
-        String body = properties.body();
+        List<String> parts = new ArrayList<>(builtinFields(level));
+        if (!properties.body().isEmpty()) {
+            parts.add(properties.body());
+        }
         if (FULL_LEVEL.equals(level)) {
-            // ${...} needs a basic type, and ctx.payload is anydata.
-            String payloadEntry = "Payload: ${"
-                    + TypeConverter.convertAnyData("ctx.payload", SynapseType.STRING, context.shared()) + "}";
-            body = body.isEmpty() ? payloadEntry : body + separator + payloadEntry;
+            parts.add("${fullLogPayload(ctx.payload)}");
         }
         if (!CUSTOM_LEVEL.equals(level)) {
-            reportUnreplicatedBuiltinFields(log, level, context);
+            context.markUsesMessageInfo();
         }
 
         context.importStatements().add(LOG_IMPORT);
         context.statements().add(new Statement.BallerinaStatement(
                 "log:" + logFunctionFor(normalize("category", log.category(), KNOWN_CATEGORIES,
-                        Synapse.DEFAULT_LOG_CATEGORY, context)) + "(" + new StringTemplate(body) + ");"));
+                        Synapse.DEFAULT_LOG_CATEGORY, context))
+                        + "(" + new StringTemplate(String.join(separator, parts)) + ");"));
+    }
+
+    private static String normalize(String attribute, String value, Set<String> known, String fallback,
+                                     ScopeContext context) {
+        if (known.contains(value)) {
+            return value;
+        }
+        String rawXml = "<log " + attribute + "=\"" + value + "\">";
+        String detail = "Unrecognized log " + attribute + " '" + value + "'; falling back to '" + fallback + "'.";
+        context.statements().add(new Statement.Comment("TODO: " + detail + "\nOriginal Synapse:\n" + rawXml));
+        context.shared().reportUnsupported(new UnsupportedEntry("Unsupported log attribute", "log",
+                context.shared().currentFile(), detail, rawXml));
+        return fallback;
+    }
+
+    // <property> is the only child the Synapse schema allows; MI 4.4's <message> is reported separately.
+    private static void reportUnrecognizedChild(String rawXml, ScopeContext context) {
+        String detail = "A <log> child other than <property> or <message> is not supported; manual conversion "
+                + "required.";
+        context.statements().add(new Statement.Comment("TODO: " + detail + "\nOriginal Synapse:\n" + rawXml));
+        context.shared().reportUnsupported(new UnsupportedEntry("Unsupported log child", "log",
+                context.shared().currentFile(), detail, rawXml));
+    }
+
+    private static void reportUnsupportedFeature(String what, String rawXml, ScopeContext context) {
+        String detail = what + " Manual conversion required.";
+        context.statements().add(new Statement.Comment("TODO: " + detail + "\nOriginal Synapse:\n" + rawXml));
+        context.shared().reportUnsupported(new UnsupportedEntry("Unsupported log feature", "log",
+                context.shared().currentFile(), detail, rawXml));
     }
 
     // needsContext: whether any property value references ctx.
@@ -122,6 +156,17 @@ public class LogConverter implements BIRConverter<ScopeContext> {
                 "<property name=\"" + property.name() + "\" expression=\"" + property.expression() + "\"/>"));
     }
 
+    // MI 4.7 over HTTP: From/WSAction/SOAPAction/ReplyTo are absent, and 'headers' adds only SOAP header
+    // blocks, which a REST message has none of.
+    private static List<String> builtinFields(String level) {
+        return switch (level) {
+            case CUSTOM_LEVEL -> List.of();
+            case HEADERS_LEVEL -> List.of("correlation_id : ${messageInfo(ctx).correlationId}");
+            default -> List.of("To: ${messageInfo(ctx).to}", "MessageID: urn:uuid:${messageInfo(ctx).id}",
+                    "correlation_id: ${messageInfo(ctx).correlationId}", "Direction: request");
+        };
+    }
+
     private static String logFunctionFor(String category) {
         return switch (category) {
             case "DEBUG", "TRACE" -> "printDebug";
@@ -129,49 +174,5 @@ public class LogConverter implements BIRConverter<ScopeContext> {
             case "ERROR", "FATAL" -> "printError";
             default -> "printInfo";
         };
-    }
-
-    private static String normalize(String attribute, String value, Set<String> known, String fallback,
-                                     ScopeContext context) {
-        if (known.contains(value)) {
-            return value;
-        }
-        String file = context.shared().currentFile();
-        String detail = "Unrecognized log " + attribute + " '" + value + "'; falling back to '" + fallback + "'.";
-        context.statements().add(new Statement.Comment("TODO: " + detail));
-        context.shared().reportUnsupported(
-                new UnsupportedEntry("Unsupported log attribute", "log", file, detail,
-                        "<log " + attribute + "=\"" + value + "\">"));
-        return fallback;
-    }
-
-    // Synapse allows only <property> under <log>.
-    private static void reportUnrecognizedChild(String rawXml, ScopeContext context) {
-        String file = context.shared().currentFile();
-        String detail = "A <log> child other than <property> is not supported; manual conversion required.";
-        context.statements().add(new Statement.Comment("TODO: " + detail + "\nOriginal Synapse:\n" + rawXml));
-        context.shared().reportUnsupported(
-                new UnsupportedEntry("Unsupported log child", "log", file, detail, rawXml));
-    }
-
-    // Per Synapse's LogMediator, 'headers' adds only correlation_id and the SOAP headers.
-    private static String missingBuiltinFields(String level) {
-        return HEADERS_LEVEL.equals(level)
-                ? "correlation_id and the SOAP header blocks"
-                : "To/From/WSAction/SOAPAction/ReplyTo/MessageID, and correlation_id";
-    }
-
-    private static void reportUnreplicatedBuiltinFields(Log log, String level, ScopeContext context) {
-        String file = context.shared().currentFile();
-        String fallbackNote = level.equals(log.level()) ? "" : " ('" + log.level() + "' is not a log level, so "
-                + "'" + level + "' is used)";
-        String detail = "Synapse's '" + level + "' log level" + fallbackNote + " also logs built-in fields ("
-                + missingBuiltinFields(level) + ") that have no equivalent in the generated Context; only the "
-                + "listed <property> values" + (FULL_LEVEL.equals(level) ? " and the current payload are" : " are")
-                + " logged. Manual conversion required for full parity.";
-        context.statements().add(new Statement.Comment("TODO: " + detail));
-        context.shared().reportUnsupported(
-                new UnsupportedEntry("Partially supported log level", "log", file, detail,
-                        "<log level=\"" + log.level() + "\">"));
     }
 }

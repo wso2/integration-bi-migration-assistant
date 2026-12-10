@@ -105,6 +105,11 @@ public final class SynapseConverter {
     private static final String REQUEST_PARAM = "request";
     private static final String RESPOND_FUNCTION = "respond";
     private static final String EMIT_PAYLOAD_FUNCTION = "emitPayload";
+    private static final String MESSAGE_INFO_TYPE = "MessageInfo";
+    private static final String MESSAGE_FIELD = "message";
+    private static final String NEW_MESSAGE_INFO_FUNCTION = "newMessageInfo";
+    private static final String MESSAGE_INFO_FUNCTION = "messageInfo";
+    private static final String FULL_LOG_PAYLOAD_FUNCTION = "fullLogPayload";
     private static final String HTTP_CALLER = "http:Caller";
     private static final String HTTP_REQUEST = "http:Request";
     private static final String ERROR_OPTIONAL = "error?";
@@ -190,6 +195,10 @@ public final class SynapseConverter {
         // these fixed functions
         context.reserveFunctionName(RESPOND_FUNCTION);
         context.reserveFunctionName(EMIT_PAYLOAD_FUNCTION);
+        context.reserveFunctionName(NEW_MESSAGE_INFO_FUNCTION);
+        context.reserveFunctionName(MESSAGE_INFO_FUNCTION);
+        context.reserveFunctionName(FULL_LOG_PAYLOAD_FUNCTION);
+        context.reserveFunctionName(MESSAGE_INFO_TYPE);
 
         Path sourceRoot = sourceRoot(sourcePath);
         registerUnsupportedArtifacts(dependencyGraph, context, sourceRoot);
@@ -223,6 +232,9 @@ public final class SynapseConverter {
             context.classMediatorStubs().forEach(context::addFunction);
             addRespondFunction(context);
             addEmitPayloadFunction(context);
+            if (context.messageInfoUsed()) {
+                addMessageInfoFunctions(context);
+            }
             // Flush the Context record to types.bal now that every artifact's default properties have
             // been collected.
             writeArtifacts(targetDir, context, writtenImports);
@@ -361,7 +373,7 @@ public final class SynapseConverter {
         }
         context.addImports(ConversionContext.TYPES_BAL_FILE, List.of(new Import("ballerina", "http")));
         context.addRecord(new ModuleTypeDef(VARIABLES_TYPE, RecordTypeDesc.closedRecord(variableFields)));
-        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(List.of(
+        List<RecordField> contextFields = new ArrayList<>(List.of(
                 new RecordField(VARIABLES_FIELD, new BallerinaType(VARIABLES_TYPE)),
                 new RecordField(PAYLOAD_FIELD, BuiltinType.ANYDATA, new NilConstant()),
                 new RecordField(HEADERS_FIELD, new MapTypeDesc(BuiltinType.STRING),
@@ -369,7 +381,15 @@ public final class SynapseConverter {
                 new RecordField(AXIS2_FIELD, new MapTypeDesc(BuiltinType.ANYDATA),
                         new MappingConstructor(List.of())),
                 new RecordField(STATUS_CODE_FIELD, BuiltinType.INT, true),
-                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)))));
+                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)));
+        if (context.messageInfoUsed()) {
+            contextFields.add(new RecordField(MESSAGE_FIELD, new BallerinaType(MESSAGE_INFO_TYPE), true));
+            context.addRecord(new ModuleTypeDef(MESSAGE_INFO_TYPE, RecordTypeDesc.closedRecord(List.of(
+                    new RecordField("id", BuiltinType.STRING),
+                    new RecordField("to", BuiltinType.STRING),
+                    new RecordField("correlationId", BuiltinType.STRING)))));
+        }
+        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(contextFields)));
     }
 
     private static void addRespondFunction(ConversionContext context) {
@@ -406,6 +426,54 @@ public final class SynapseConverter {
                                         + " else if contentType.startsWith(\"text/\") {"
                                         + " ctx.payload = check request.getTextPayload(); }"
                                         + " else { ctx.payload = check request.getBinaryPayload(); }"))));
+    }
+
+    // MI's MessageID is a fresh UUID, its correlation_id the incoming 'activityid' header or that UUID,
+    // and its To the request path with the query string.
+    private static void addMessageInfoFunctions(ConversionContext context) {
+        context.addImports(ConversionContext.FUNCTIONS_BAL_FILE,
+                List.of(new Import("ballerina", "http"), new Import("ballerina", "uuid")));
+        context.addFunction(new Function(NEW_MESSAGE_INFO_FUNCTION,
+                List.of(new Parameter(REQUEST_PARAM, new BallerinaType(HTTP_REQUEST))),
+                new BallerinaType(MESSAGE_INFO_TYPE),
+                List.of(
+                        new Statement.BallerinaStatement("string id = uuid:createType4AsString();"),
+                        new Statement.BallerinaStatement("string|http:HeaderNotFoundError activityId = "
+                                + "request.getHeader(\"activityid\");"),
+                        new Statement.BallerinaStatement("return {id, to: request.rawPath, "
+                                + "correlationId: activityId is string ? activityId : id};"))));
+        // A flow with no HTTP request (a jms/file inbound endpoint) gets an id on first use and an empty To.
+        context.addFunction(new Function(MESSAGE_INFO_FUNCTION,
+                List.of(new Parameter("ctx", new BallerinaType(CONTEXT_TYPE))),
+                new BallerinaType(MESSAGE_INFO_TYPE),
+                List.of(
+                        new Statement.BallerinaStatement("MessageInfo? message = ctx.message;"),
+                        new Statement.BallerinaStatement("if message is MessageInfo { return message; }"),
+                        new Statement.BallerinaStatement("string id = uuid:createType4AsString();"),
+                        new Statement.BallerinaStatement("MessageInfo created = {id, to: \"\", correlationId: id};"),
+                        new Statement.BallerinaStatement("ctx.message = created;"),
+                        new Statement.BallerinaStatement("return created;"))));
+        // MI logs a JSON body as 'Payload:' and anything else inside the SOAP envelope it builds around it,
+        // binary as base64.
+        context.addFunction(new Function(FULL_LOG_PAYLOAD_FUNCTION,
+                List.of(new Parameter("payload", BuiltinType.ANYDATA)),
+                BuiltinType.STRING,
+                List.of(
+                        new Statement.BallerinaStatement("string content = \"\";"),
+                        new Statement.BallerinaStatement("if payload is byte[] { "
+                                + "content = xml `<ns:binary xmlns:ns=\"http://ws.apache.org/commons/ns/payload\">"
+                                + "${payload.toBase64()}</ns:binary>`.toString(); }"
+                                + " else if payload is map<anydata>|anydata[] { "
+                                + "return \"Payload: \" + payload.toJsonString(); }"
+                                + " else if payload is string { "
+                                + "content = xml `<text xmlns=\"http://ws.apache.org/commons/ns/payload\">"
+                                + "${payload}</text>`.toString(); }"
+                                + " else if payload !is () { content = payload.toString(); }"),
+                        new Statement.BallerinaStatement("string body = content == \"\" ? \"<soapenv:Body/>\" "
+                                + ": \"<soapenv:Body>\" + content + \"</soapenv:Body>\";"),
+                        new Statement.BallerinaStatement("return \"Envelope: <?xml version='1.0' encoding='utf-8'?>"
+                                + "<soapenv:Envelope xmlns:soapenv=\\\"http://schemas.xmlsoap.org/soap/envelope/\\\">\""
+                                + " + body + \"</soapenv:Envelope>\";"))));
     }
 
     @NotNull

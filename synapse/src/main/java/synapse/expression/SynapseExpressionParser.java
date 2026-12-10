@@ -121,9 +121,9 @@ public final class SynapseExpressionParser {
 
     @NotNull
     private static SynapseExpression parseExpression(String expression, Set<String> availableProperties) {
+        // A blank expression has no Synapse meaning to replicate, so it is reported like any other unsupported one.
         if (expression.isEmpty()) {
-            // TODO: This should be handled to replicate the same behavior as Synapse.
-            throw new IllegalArgumentException("Expression must not be empty");
+            return new UnsupportedCall(expression);
         }
 
         if (expression.startsWith("//")) {

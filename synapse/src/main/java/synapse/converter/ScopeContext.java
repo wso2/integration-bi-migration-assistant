@@ -43,6 +43,7 @@ public abstract class ScopeContext {
     private boolean contextInitialized;
     private boolean responded;
     private boolean supportsReply = true;
+    private boolean usesMessageInfo;
 
     protected ScopeContext(ConversionContext shared) {
         assert shared != null : "shared ConversionContext must not be null";
@@ -95,6 +96,20 @@ public abstract class ScopeContext {
             return;
         }
         setContextParam(true);
+    }
+
+    /**
+     * Records that this scope reads the message's built-in fields (id, To, correlation id) through
+     * {@code messageInfo(ctx)}, so the resource that owns {@code ctx} seeds them from its request.
+     */
+    public void markUsesMessageInfo() {
+        usesMessageInfo = true;
+        shared.setMessageInfoUsed();
+        ensureContextAvailable();
+    }
+
+    public boolean usesMessageInfo() {
+        return usesMessageInfo;
     }
 
     public List<Statement> statements() {

@@ -144,10 +144,13 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
   longer fail the migration: they are surfaced as TODOs (see [Unsupported constructs](#unsupported-constructs-todos)).
 - A `<log>`'s `level="custom"` is fully converted: its message is exactly its listed `<property>`
   values, joined by `separator` (matching real Synapse, which logs these regardless of level).
-  `level="simple"`/`"headers"`/`"full"` also log the listed properties (plus, for `"full"`, the current
-  payload), but the built-in fields real Synapse adds for these levels (To/From/WSAction/SOAPAction/
-  ReplyTo/MessageID, SOAP header blocks) have no equivalent in the generated `Context` and are reported
-  as a TODO instead of fabricated. `category`'s severity maps onto Ballerina's `log` module one-for-one
+  `level="simple"`/`"full"` prefix them with MI's built-in fields (`To`, `MessageID`, `correlation_id`,
+  `Direction`) and `"headers"` with `correlation_id`, taken from a `MessageInfo` the resource seeds from
+  its HTTP request (`correlation_id` honours an incoming `activityid` header). `"full"` appends the
+  payload as MI does: JSON as `Payload: …`, anything else inside MI's SOAP `Envelope: …`. A jms/file
+  inbound endpoint has no request path, so its `To` is logged empty and reported. SOAP header blocks
+  are not logged. MI 4.4's `<message>` template and `logMessageID`/`logFullPayload` attributes are not
+  converted yet; they are reported as TODOs. `category`'s severity maps onto Ballerina's `log` module one-for-one
   except `TRACE` (→ `printDebug`) and `FATAL` (→ `printError`), which the module has no equivalent for.
 - `<outSequence>` (the out flow) is not yet migrated. `<faultSequence>` (the error flow) is now
   supported — an unresolved `key="…"` reference or a resource with no fault sequence at all falls back
