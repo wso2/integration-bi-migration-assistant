@@ -471,7 +471,7 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
     // empty. The ctx declaration at index 0 stays first, so the TODO sits just above the mediation.
     private static void reportEmptyLogToAddressIfNeeded(InboundEndpoint inboundEndpoint,
                                                         ResourceContext resourceContext) {
-        if (!resourceContext.usesMessageInfo()) {
+        if (!resourceContext.logsToAddress()) {
             return;
         }
         String detail = "Inbound endpoint '" + inboundEndpoint.name() + "' (protocol=\""

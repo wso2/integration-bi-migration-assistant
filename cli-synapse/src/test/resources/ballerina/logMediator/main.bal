@@ -222,4 +222,17 @@ service /logmediator on httpListener {
             check respond(ctx);
         }
     }
+
+    resource function get pathNamedRequest/[string request](http:Caller caller, http:Request httpRequest) returns error? {
+        Context ctx = {variables: {}, caller: caller, message: newMessageInfo(httpRequest)};
+        do {
+            log:printInfo(string `To: ${messageInfo(ctx).to}, MessageID: urn:uuid:${messageInfo(ctx).id}, correlation_id: ${messageInfo(ctx).correlationId}, Direction: request, event = path-named-request`);
+            check respond(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+            ctx.payload = {"error": err.message()};
+            ctx.statusCode = 500;
+            check respond(ctx);
+        }
+    }
 }

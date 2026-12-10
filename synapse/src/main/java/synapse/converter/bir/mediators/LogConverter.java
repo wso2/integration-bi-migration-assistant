@@ -75,8 +75,10 @@ public class LogConverter implements BIRConverter<ScopeContext> {
         if (FULL_LEVEL.equals(level)) {
             parts.add("${fullLogPayload(ctx.payload)}");
         }
-        if (!CUSTOM_LEVEL.equals(level)) {
+        if (HEADERS_LEVEL.equals(level)) {
             context.markUsesMessageInfo();
+        } else if (!CUSTOM_LEVEL.equals(level)) {
+            context.markLogsToAddress();
         }
 
         context.importStatements().add(LOG_IMPORT);

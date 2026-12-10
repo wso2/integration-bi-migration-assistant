@@ -454,7 +454,7 @@ public final class SynapseConverter {
                         new Statement.BallerinaStatement("ctx.message = created;"),
                         new Statement.BallerinaStatement("return created;"))));
         // MI logs a JSON body as 'Payload:' and anything else inside the SOAP envelope it builds around it,
-        // binary as base64.
+        // binary as base64. A JSON scalar body arrives as a number or boolean, so it takes the JSON branch.
         context.addFunction(new Function(FULL_LOG_PAYLOAD_FUNCTION,
                 List.of(new Parameter("payload", BuiltinType.ANYDATA)),
                 BuiltinType.STRING,
@@ -463,7 +463,7 @@ public final class SynapseConverter {
                         new Statement.BallerinaStatement("if payload is byte[] { "
                                 + "content = xml `<ns:binary xmlns:ns=\"http://ws.apache.org/commons/ns/payload\">"
                                 + "${payload.toBase64()}</ns:binary>`.toString(); }"
-                                + " else if payload is map<anydata>|anydata[] { "
+                                + " else if payload is map<anydata>|anydata[]|int|float|decimal|boolean { "
                                 + "return \"Payload: \" + payload.toJsonString(); }"
                                 + " else if payload is string { "
                                 + "content = xml `<text xmlns=\"http://ws.apache.org/commons/ns/payload\">"

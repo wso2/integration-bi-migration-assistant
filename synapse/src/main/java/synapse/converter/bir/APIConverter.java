@@ -29,6 +29,7 @@ import synapse.model.Synapse.Api;
 import synapse.model.Synapse.SynapseNode;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -79,8 +80,7 @@ public class APIConverter implements BIRConverter<ConversionContext> {
 
         ResourceContext resourceContext = new ResourceContext(context);
         resourceContext.initContext();
-        // A query parameter is named after its query key, so the request parameter gives way.
-        String requestParam = resource.queryParams().contains(REQUEST_PARAM) ? FALLBACK_REQUEST_PARAM : REQUEST_PARAM;
+        String requestParam = requestParamName(resource);
         boolean readsBody = REQUEST_BODY_METHODS.contains(method);
         if (readsBody) {
             resourceContext.statements().add(
@@ -104,19 +104,37 @@ public class APIConverter implements BIRConverter<ConversionContext> {
                 Optional.of(new TypeDesc.BallerinaType("error?")), resourceContext.statements());
     }
 
+    // Query and path parameters are named after their keys, so the request parameter gives way to both.
+    private static String requestParamName(synapse.model.Synapse.Resource resource) {
+        Set<String> takenNames = new HashSet<>(resource.queryParams());
+        for (String segment : resource.path().split("/")) {
+            pathParamName(segment).ifPresent(takenNames::add);
+        }
+        if (!takenNames.contains(REQUEST_PARAM)) {
+            return REQUEST_PARAM;
+        }
+        String name = FALLBACK_REQUEST_PARAM;
+        for (int suffix = 2; takenNames.contains(name); suffix++) {
+            name = FALLBACK_REQUEST_PARAM + suffix;
+        }
+        return name;
+    }
+
     private static String buildResourcePath(String synapsePath) {
         List<String> segments = new ArrayList<>();
         for (String segment : synapsePath.split("/")) {
             if (segment.isEmpty()) {
                 continue;
             }
-            if (segment.startsWith("{") && segment.endsWith("}")) {
-                String paramName = segment.substring(1, segment.length() - 1);
-                segments.add("[string " + paramName + "]");
-            } else {
-                segments.add(segment);
-            }
+            segments.add(pathParamName(segment).map(name -> "[string " + name + "]").orElse(segment));
         }
         return segments.isEmpty() ? ROOT_RESOURCE_PATH : String.join("/", segments);
+    }
+
+    private static Optional<String> pathParamName(String segment) {
+        if (segment.startsWith("{") && segment.endsWith("}")) {
+            return Optional.of(segment.substring(1, segment.length() - 1));
+        }
+        return Optional.empty();
     }
 }

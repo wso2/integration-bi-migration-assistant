@@ -144,4 +144,12 @@
             <respond/>
         </inSequence>
     </resource>
+    <resource methods="GET" uri-template="/pathNamedRequest/{request}">
+        <inSequence>
+            <log>
+                <property name="event" value="path-named-request"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
 </api>

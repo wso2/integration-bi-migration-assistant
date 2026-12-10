@@ -1,6 +1,26 @@
-import ballerina/log;
 import ballerinax/activemq.driver as _;
 import ballerinax/java.jms;
+import ballerina/file;
+import ballerina/log;
+
+configurable string logFileHeadersInboundPath = "/data/in";
+
+public listener file:Listener logFileHeadersInboundListener = new (
+    path = logFileHeadersInboundPath,
+    recursive = false
+);
+
+// Synapse VFS inbound endpoints process each discovered file exactly once; there is no onModify equivalent.
+service on logFileHeadersInboundListener {
+    remote function onCreate(file:FileEvent event) returns error? {
+        Context ctx = {variables: {}};
+        do {
+            check LogHeadersSeq(ctx);
+        } on fail error err {
+            log:printError("Unhandled error in mediation", 'error = err);
+        }
+    }
+}
 
 configurable string logJmsInboundInitialContextFactory = "org.apache.activemq.jndi.ActiveMQInitialContextFactory";
 configurable string logJmsInboundProviderUrl = "tcp://localhost:61616";

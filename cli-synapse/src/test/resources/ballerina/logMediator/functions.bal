@@ -57,7 +57,7 @@ function fullLogPayload(anydata payload) returns string {
     string content = "";
     if payload is byte[] {
         content = xml `<ns:binary xmlns:ns="http://ws.apache.org/commons/ns/payload">${payload.toBase64()}</ns:binary>`.toString();
-    } else if payload is map<anydata>|anydata[] {
+    } else if payload is map<anydata>|anydata[]|int|float|decimal|boolean {
         return "Payload: " + payload.toJsonString();
     } else if payload is string {
         content = xml `<text xmlns="http://ws.apache.org/commons/ns/payload">${payload}</text>`.toString();

@@ -344,9 +344,9 @@ public class ConversionContext {
     // responds / sets a property propagates during conversion — so a call site can decide across chains
     // whether to check the call and pass ctx. Only mediators actually reached count: a mediator left
     // unreached after a respond, say, is not recorded. usesMessageInfo is whether it reads the message's
-    // built-in fields, so a calling resource seeds them.
+    // built-in fields, so a calling resource seeds them; logsToAddress whether one of those is the To address.
     public record SequenceMetadata(String name, boolean containsRespond, boolean usesContext,
-                                   boolean usesMessageInfo) {
+                                   boolean usesMessageInfo, boolean logsToAddress) {
     }
 
     // Types and scope of a Synapse property, retained per property name so the generated Context record

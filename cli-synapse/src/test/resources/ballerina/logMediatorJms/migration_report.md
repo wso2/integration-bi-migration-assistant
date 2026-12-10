@@ -1,8 +1,16 @@
 # Synapse to Ballerina migration report
 
-9 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
+10 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
 
-## Unsupported mediator (1)
+## Unsupported mediator (2)
+
+### `<drop>` — LogHeadersSeq.xml
+
+Mediator not supported; manual conversion required.
+
+```xml
+<drop xmlns="http://ws.apache.org/ns/synapse"/>
+```
 
 ### `<drop>` — LogJmsSeq.xml
 
