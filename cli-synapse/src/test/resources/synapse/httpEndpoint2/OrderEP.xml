@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="OrderEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="post" uri-template="legacy-encoding:https://orders.example.com:8443/api/v1/orders/{uri.var.orderId}?expand=true">
+        <timeout>
+            <duration>1500</duration>
+            <responseAction>fault</responseAction>
+        </timeout>
+        <authentication>
+            <basicAuth>
+                <username>orderUser</username>
+                <password>orderPass</password>
+            </basicAuth>
+        </authentication>
+    </http>
+</endpoint>

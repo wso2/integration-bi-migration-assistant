@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="ResilientEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="get" uri-template="http://localhost:9000/resilient" statistics="enable" trace="enable" version="2.0">
+        <enableSec policy="conf:/repository/policy.xml"/>
+        <timeout>
+            <duration>{get-property('backendTimeout')}</duration>
+            <responseAction>fault</responseAction>
+        </timeout>
+        <suspendOnFailure>
+            <errorCodes>101503</errorCodes>
+            <initialDuration>1000</initialDuration>
+            <progressionFactor>2</progressionFactor>
+            <maximumDuration>60000</maximumDuration>
+        </suspendOnFailure>
+        <markForSuspension>
+            <errorCodes>101504,101505</errorCodes>
+            <retriesBeforeSuspension>3</retriesBeforeSuspension>
+            <retryDelay>100</retryDelay>
+        </markForSuspension>
+        <retryConfig>
+            <disabledErrorCodes>101507</disabledErrorCodes>
+        </retryConfig>
+    </http>
+    <property name="X-Trace" value="on" scope="transport"/>
+    <parameter name="host" value="localhost"/>
+</endpoint>

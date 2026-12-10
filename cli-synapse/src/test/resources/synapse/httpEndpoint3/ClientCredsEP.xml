@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="ClientCredsEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="get" uri-template="https://api.example.com/v2/customers">
+        <authentication>
+            <oauth>
+                <clientCredentials>
+                    <clientId>cc-client</clientId>
+                    <clientSecret>cc-secret</clientSecret>
+                    <tokenUrl>https://idp.example.com/oauth2/token</tokenUrl>
+                    <requestParameters>
+                        <parameter name="scope">read write</parameter>
+                        <parameter name="audience">customers</parameter>
+                    </requestParameters>
+                    <authMode>payload</authMode>
+                </clientCredentials>
+            </oauth>
+        </authentication>
+    </http>
+</endpoint>

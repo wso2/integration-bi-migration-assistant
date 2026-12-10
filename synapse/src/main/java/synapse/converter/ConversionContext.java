@@ -31,6 +31,7 @@ import synapse.model.Synapse;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,6 +75,7 @@ public class ConversionContext {
     private final Map<String, Function> converterFunctions = new LinkedHashMap<>();
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
+    private final Set<String> endpointBaseNames = new HashSet<>();
     private final List<UnsupportedEntry> unsupported = new ArrayList<>();
 
     private DependencyGraph dependencyGraph;
@@ -179,6 +181,15 @@ public class ConversionContext {
     @NotNull
     public List<ModuleVar> moduleVars() {
         return moduleVars;
+    }
+
+    /**
+     * Claims {@code baseName} as the prefix of an HTTP endpoint's generated module variables, returning false if
+     * another endpoint already holds it. Preserved across {@link #clearArtifactOutput()}, because every endpoint's
+     * variables share one module.
+     */
+    public boolean reserveEndpointBaseName(String baseName) {
+        return endpointBaseNames.add(baseName);
     }
 
     public void addFunction(Function function) {

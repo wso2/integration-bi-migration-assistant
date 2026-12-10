@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="inventory-ep" xmlns="http://ws.apache.org/ns/synapse">
+    <http uri-template="http://localhost:9090/inventory/items{uri.var.suffix}">
+        <timeout>
+            <duration>30000</duration>
+            <responseAction>discard</responseAction>
+        </timeout>
+    </http>
+</endpoint>
