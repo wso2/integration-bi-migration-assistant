@@ -53,6 +53,7 @@ The migration tool currently supports the following Synapse elements:
 | `<inboundEndpoint>` (`protocol="http"`/`"https"`) | dedicated `http:Listener` (port from the `inbound.http.port` parameter) plus a wildcard service forwarding every request to the referenced `sequence` |
 | `<inboundEndpoint>` (`protocol="jms"`) | dedicated `jms:Listener` (from `java.naming.factory.initial`, `java.naming.provider.url`, `transport.jms.Destination`, `transport.jms.UserName`/`Password`) plus a service with a single `onMessage` remote function forwarding every message to the referenced `sequence` |
 | `<inboundEndpoint>` (`protocol="file"`) | dedicated `file:Listener` (from `transport.vfs.FileURI`) plus a service with a single `onCreate` remote function forwarding every discovered file to the referenced `sequence` |
+| `<endpoint>` with an `<http>` leaf | module-level `final http:Client <name>Client` whose URL is a `configurable string <name>Url` (the static `scheme://host[:port]/path` part of `uri-template`); a static `<timeout>` `duration` with `responseAction` `fault`/`discard` becomes `timeout` (seconds); `<basicAuth>` and `<oauth>` (`clientCredentials`, `passwordCredentials`, `authorizationCode` as a refresh-token grant, `authMode`, `requestParameters`) become `auth` with configurable credentials |
 
 ### Mediators
 
@@ -73,8 +74,21 @@ translation is surfaced as a TODO so the generated package still builds around t
   control-flow wrapper (`<filter>`, `<switch>`, `<foreach>`, `<iterate>`, `<aggregate>`, `<clone>`), the supported
   mediators nested in its branches are still converted best-effort (the wrapper's control flow is not
   applied — the TODO flags that it needs manual restructuring).
-- **Unsupported top-level artifacts** (e.g. `<proxy>`, `<endpoint>`) are reported in
-  `migration_report.md` (they have no Ballerina construct to host an inline comment).
+- **Unsupported top-level artifacts** (e.g. `<proxy>`, or an `<endpoint>` whose leaf is `<address>`,
+  `<default>`, `<wsdl>`, `<loadbalance>`, `<failover>` or `<recipientlist>`, or one with a `key`,
+  `key-expression` or `template` attribute, which Synapse resolves before looking at an `<http>` leaf) are
+  reported in `migration_report.md` (they have no Ballerina construct to host an inline comment).
+- **HTTP `<endpoint>` settings with no `http:Client` equivalent** (`suspendOnFailure`, `markForSuspension`,
+  `retryConfig`, `enableSec`/`enableRM`/`enableAddressing`, endpoint `<property>`/`<parameter>`,
+  `statistics`/`trace="enable"`, `version`, an expression timeout `duration`, an invalid `responseAction`,
+  credentials given as `{…}` expressions, OAuth `customHeaders`/`proxyConfigs`, token-endpoint tuning such as
+  `connectionTimeout`, and `refreshToken` on a grant other than `authorizationCode`) are reported in
+  `migration_report.md`. An endpoint whose `uri-template` has no static `scheme://host` part (e.g.
+  `{uri.var.url}` or a `$SYSTEM:`/`$FILE:`/`${configs.…}` reference) is reported and gets no client.
+- **Credentials or a client secret given as a `$SYSTEM:`/`$FILE:`/`$CUSTOM_…`/`${configs.…}` reference**
+  (resolved by MI from server configuration at deploy time) become configurables with an empty default and
+  are reported, so they can be set in `Config.toml`. Such a reference in an OAuth request parameter is
+  reported and left out of `optionalParams`.
 - **`<inboundEndpoint>` protocols other than `http`, `https`, `jms`, `file`** (e.g. `ws`, `kafka`,
   `mqtt`, a `class=…` custom Java endpoint) have no generated listener equivalent yet and are reported
   in `migration_report.md` the same way an unsupported top-level artifact is. An `inboundEndpoint`
@@ -132,6 +146,19 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
 
 ## Known limitations
 
+- `<call>` and `<send>` are not converted yet, so a generated endpoint `http:Client` is not invoked
+  anywhere: the endpoint's `method` and the templated part of its `uri-template` (`{uri.var.*}`
+  placeholders, query string, `legacy-encoding:`) are only applied per call and do not appear in the output.
+- An HTTP endpoint with no `<timeout>` uses the Ballerina client default (30 s) rather than MI's
+  transport socket timeout; a `duration` with no `responseAction` (Synapse then drops the timed-out
+  message without running the fault sequence) is reported and also keeps the client default.
+- An OAuth endpoint's `http:Client` fetches its first token when the program starts (`ballerina/oauth2`
+  fetches eagerly and panics on failure), whereas MI fetches it on the first call. An unreachable token
+  endpoint therefore stops the migrated program from starting; every OAuth endpoint is reported as approximated.
+- An `https://` endpoint's `http:Client` trusts Ballerina's default truststore, not MI's client truststore
+  (`deployment.toml`); a backend with a private CA needs `secureSocket` added manually.
+- Two endpoints whose names map to the same identifier (e.g. `OrderEP` and `orderEP`), or an endpoint that
+  shares its name with an inbound endpoint, get a numeric suffix (`orderEP2…`) on their generated names.
 - `<proxy>` services, `<log>`, `<filter>` and other mediators/artifacts are not converted, but they no
   longer fail the migration: they are surfaced as TODOs (see [Unsupported constructs](#unsupported-constructs-todos)).
 - `<outSequence>` (the out flow) is not yet migrated. `<faultSequence>` (the error flow) is now

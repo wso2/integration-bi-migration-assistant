@@ -207,4 +207,18 @@ public class DependencyGraphTest {
         assertTrue(graph.cycles().isEmpty());
         assertTrue(graph.unresolvedNodes().isEmpty());
     }
+
+    @Test
+    public void httpEndpointIsLeaf() {
+        DependencyGraph graph = build(GRAPH.resolve("http-endpoint"));
+        assertEquals(ids(graph.nodes().keySet()), Set.of("ENDPOINT:BackendEP", "SEQUENCE:foo"));
+        ArtifactNode endpoint = nodeById(graph, "ENDPOINT:BackendEP");
+        assertEquals(endpoint.kind(), Kind.ENDPOINT);
+        assertEquals(endpoint.name(), "BackendEP");
+        assertTrue(graph.nodes().get(endpoint).isEmpty());
+        assertTrue(graph.cycles().isEmpty());
+        assertTrue(graph.unresolvedNodes().isEmpty());
+        assertEquals(graph.unsupportedArtifacts().stream().map(DependencyGraph.UnsupportedArtifactEntry::name)
+                .toList(), List.of("AddressEP"));
+    }
 }

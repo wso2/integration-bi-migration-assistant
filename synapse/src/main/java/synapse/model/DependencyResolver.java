@@ -19,6 +19,7 @@ package synapse.model;
 
 import synapse.model.DependencyGraph.ArtifactNode;
 import synapse.model.Synapse.Api;
+import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
 import synapse.model.Synapse.InSequence;
@@ -96,6 +97,8 @@ public class DependencyResolver {
                     && sequence.name().equals(artifact.name());
             case InboundEndpoint inboundEndpoint -> artifact.kind() == Kind.INBOUND_ENDPOINT
                     && inboundEndpoint.name().equals(artifact.name());
+            case Endpoint endpoint -> artifact.kind() == Kind.ENDPOINT
+                    && endpoint.name().equals(artifact.name());
             default -> false;
         };
     }

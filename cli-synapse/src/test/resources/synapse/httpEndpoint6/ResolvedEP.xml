@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://ws.apache.org/ns/synapse">
+    <endpoint name="ResolvedUrlEP">
+        <http method="get" uri-template="$SYSTEM:BACKEND_URL"/>
+    </endpoint>
+    <endpoint name="ResolvedParamEP">
+        <http method="get" uri-template="http://localhost:9003/params">
+            <authentication>
+                <oauth>
+                    <clientCredentials>
+                        <clientId>id</clientId>
+                        <clientSecret>$FILE:client_secret</clientSecret>
+                        <tokenUrl>http://localhost:9003/token</tokenUrl>
+                        <requestParameters>
+                            <parameter name="resource">$CUSTOM_RESOURCE:value</parameter>
+                            <parameter name="sc&quot;ope">a\b</parameter>
+                        </requestParameters>
+                    </clientCredentials>
+                </oauth>
+            </authentication>
+        </http>
+    </endpoint>
+    <endpoint name="KeyedEP" key="OrderEP"/>
+    <endpoint name="TemplatedEP" template="EpTemplate" uri="http://localhost:9004/t"/>
+</definitions>
