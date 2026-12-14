@@ -1027,6 +1027,12 @@ public class MuleToBalConverter {
                 RESPONSE_REF_EXPR, Constants.CONTEXT_REFERENCE));
     }
 
+    private static Statement replaceErrorPayloadIfSet() {
+        return stmtFrom("if %s.payload !is () { %s.removeHeader(\"content-type\"); %s.setPayload(%s.payload); }"
+                .formatted(Constants.CONTEXT_REFERENCE, RESPONSE_REF_EXPR, RESPONSE_REF_EXPR,
+                        Constants.CONTEXT_REFERENCE));
+    }
+
     private static HTTPInterceptor genResponseErrorInterceptor(Context ctx, Optional<ErrorHandler> errorHandler,
                                                                Optional<HttpResponse> httpErrorResponse) {
         ctx.inServiceGen = true;
@@ -1042,7 +1048,7 @@ public class MuleToBalConverter {
                 .isEmpty()) {
             httpErrorResponse.flatMap(HttpResponse::body)
                     .ifPresent(bodyScript -> body.addAll(convertHttpResponseBody(ctx, bodyScript)));
-            body.add(setPayloadIfSet());
+            body.add(replaceErrorPayloadIfSet());
             httpErrorResponse.ifPresent(response -> {
                 body.addAll(convertHttpResponseHeaders(ctx, response.headers(), interceptedResponse));
                 body.addAll(convertHttpResponseStatusCode(ctx, response.statusCode(), interceptedResponse));

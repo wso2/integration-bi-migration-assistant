@@ -207,6 +207,9 @@ service class MuleResponseErrorInterceptor0 {
 
             // on-error-propagate
 
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "400";
 
             // set payload
@@ -217,6 +220,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
             // on-error-continue
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "404";
 
             // set payload
@@ -224,6 +230,9 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload1;
         } else if err is APIKIT__METHOD_NOT_ALLOWED|http:ResourceMethodNotAllowedError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "405";
 
             // set payload
@@ -233,6 +242,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_ACCEPTABLE|http:RequestNotAcceptableError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "406";
 
             // set payload
@@ -242,6 +254,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__UNSUPPORTED_MEDIA_TYPE|http:UnsupportedRequestMediaTypeError {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "415";
 
             // set payload
@@ -251,6 +266,9 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         } else if err is APIKIT__NOT_IMPLEMENTED {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             ctx.vars.httpStatus = "501";
 
             // set payload
@@ -260,6 +278,7 @@ service class MuleResponseErrorInterceptor0 {
             response.statusCode = 500;
         }
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -598,6 +617,9 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         // on-error-propagate
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         log:printError("Order lookup failed");
         fail error APP__FAILED("Order lookup failed");
     }
@@ -699,12 +721,16 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         // on-error-continue
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         log:printInfo("Handle any error");
 
         // set payload
         string payload1 = "B1";
         ctx.payload = payload1;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
         return <http:Response>ctx.attributes.response;
@@ -1682,6 +1708,9 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         // on-error-propagate
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         ctx.vars.httpStatus = "404";
 
         // set payload
@@ -1690,6 +1719,7 @@ service class MuleResponseErrorInterceptor0 {
         http:Response response = <http:Response>ctx.attributes.response;
         response.statusCode = 500;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -1790,6 +1820,7 @@ http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/m
 **Output (correlation_id_with_apikit_error_handler.bal):**
 ```ballerina
 import ballerina/http;
+import ballerina/log;
 import ballerina/uuid;
 
 public type Vars record {|
@@ -1864,6 +1895,9 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         // on-error-propagate
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         ctx.vars.httpStatus = "404";
 
         // set payload
@@ -1872,6 +1906,7 @@ service class MuleResponseErrorInterceptor0 {
         http:Response response = <http:Response>ctx.attributes.response;
         response.statusCode = 500;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -1946,6 +1981,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 **Output (correlation_id_with_error_handler.bal):**
 ```ballerina
 import ballerina/http;
+import ballerina/log;
 import ballerina/uuid;
 
 public type Attributes record {|
@@ -1979,6 +2015,8 @@ service http:InterceptableService / on listener_config {
             ctx.payload = payload0;
         } on fail error err {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
 
             // set payload
             anydata payload1 = {"message": err.message(), correlationId: ctx.correlationId};
@@ -2006,6 +2044,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -2117,6 +2156,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}, correlationId: getSharedCorrelationId(requestContext)};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -2139,6 +2179,8 @@ public function invokeEndPoint0(http:Request request, http:RequestContext reques
         log:printInfo(ctx.correlationId.toString());
     } on fail error err {
         // on-error-continue
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
 
         // set payload
         anydata payload0 = ctx.correlationId;
@@ -4836,6 +4878,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -5061,6 +5104,7 @@ service class MuleResponseErrorInterceptor0 {
         anydata payload0 = ctx.payload;
         ctx.payload = payload0;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -5167,6 +5211,7 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -5259,6 +5304,7 @@ service class MuleResponseErrorInterceptor0 {
         string payload0 = "internal error";
         ctx.payload = payload0;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
@@ -8751,6 +8797,96 @@ public function demoFlow(Context ctx) {
 
 ```
 
+- ### On Error Continue Default Log Exception
+
+**Input (on_error_continue_default_log_exception.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="demoFlow">
+        <set-payload value="#[1/0]" doc:name="Cause Error (Divide by Zero)"/>
+        <error-handler>
+            <on-error-continue>
+                <set-payload value="#['Error handled with default logging']"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_continue_default_log_exception.bal):**
+```ballerina
+import ballerina/log;
+
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // set payload
+        anydata payload0 = 1 / 0;
+        ctx.payload = payload0;
+    } on fail error err {
+        // on-error-continue
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
+        // set payload
+        string payload1 = "Error handled with default logging";
+        ctx.payload = payload1;
+    }
+}
+
+```
+
+- ### On Error Continue Log Exception False
+
+**Input (on_error_continue_log_exception_false.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="demoFlow">
+        <set-payload value="#[1/0]" doc:name="Cause Error (Divide by Zero)"/>
+        <error-handler>
+            <on-error-continue logException="false">
+                <set-payload value="#['Error handled without logging']"/>
+            </on-error-continue>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_continue_log_exception_false.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // set payload
+        anydata payload0 = 1 / 0;
+        ctx.payload = payload0;
+    } on fail error err {
+        // on-error-continue
+
+        // set payload
+        string payload1 = "Error handled without logging";
+        ctx.payload = payload1;
+    }
+}
+
+```
+
 - ### On Error Continue With Http Listener Source
 
 **Input (on_error_continue_with_http_listener_source.xml):**
@@ -8884,6 +9020,50 @@ public function demoFlow(Context ctx) {
 
         // set payload
         string payload1 = "Custom error message: Something went wrong.";
+        ctx.payload = payload1;
+        panic err;
+    }
+}
+
+```
+
+- ### On Error Propagate Log Exception False
+
+**Input (on_error_propagate_log_exception_false.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="demoFlow">
+        <set-payload value="#[1/0]" doc:name="Cause Error (Divide by Zero)"/>
+        <error-handler>
+            <on-error-propagate logException="FALSE">
+                <set-payload value="#['Error propagated without logging']"/>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+</mule>
+
+```
+**Output (on_error_propagate_log_exception_false.bal):**
+```ballerina
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // set payload
+        anydata payload0 = 1 / 0;
+        ctx.payload = payload0;
+    } on fail error err {
+        // on-error-propagate
+
+        // set payload
+        string payload1 = "Error propagated without logging";
         ctx.payload = payload1;
         panic err;
     }
@@ -9166,6 +9346,9 @@ service / on HTTP_Listener_config {
             log:printInfo("Looking up order");
         } on fail error err {
             // on-error-propagate
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             log:printError("Order lookup failed");
             fail error APP__FAILED("Order lookup failed");
         }

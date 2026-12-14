@@ -138,6 +138,9 @@ service class MuleResponseErrorInterceptor0 {
 
             // on-error-continue
 
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
+
             // set payload
 
             string payload0 = "{\"message\": \"Bad request\"}";
@@ -145,6 +148,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.vars.httpStatus = "400";
         } else if err is APIKIT__NOT_FOUND|http:ResourceNotFoundError {
             // on-error-continue
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
 
             // set payload
             string payload1 = "{\"message\": \"Resource not found\"}";
@@ -152,6 +157,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.vars.httpStatus = "404";
         } else if err is APIKIT__NOT_IMPLEMENTED {
             // on-error-continue
+            log:printError("Message: " + err.message());
+            log:printError("Trace: " + err.stackTrace().toString());
 
             // set payload
             string payload2 = "{\"message\": \"Not Implemented\"}";
@@ -163,6 +170,7 @@ service class MuleResponseErrorInterceptor0 {
         anydata payload3 = ctx.payload;
         ctx.payload = payload3;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 

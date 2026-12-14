@@ -59,6 +59,7 @@ service class MuleResponseErrorInterceptor0 {
         anydata payload0 = ctx.payload;
         ctx.payload = payload0;
         if ctx.payload !is () {
+            (<http:Response>ctx.attributes.response).removeHeader("content-type");
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         }
 
