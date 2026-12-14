@@ -1,5 +1,5 @@
 public type Vars record {|
-    any _dwOutput_?;
+    json _dwOutput_?;
 |};
 
 public type Context record {|
@@ -8,6 +8,12 @@ public type Context record {|
 |};
 
 public function mule6demoFlow(Context ctx) {
+    json _dwOutput_ = transformMessage(ctx);
+    ctx.vars._dwOutput_ = _dwOutput_;
+    ctx.payload = _dwOutput_;
+}
+
+public function transformMessage(Context ctx) returns json {
 
     // TODO: DATAWEAVE PARSING FAILED.
     // ------------------------------------------------------------------------
@@ -21,6 +27,5 @@ public function mule6demoFlow(Context ctx) {
     // }
     // ------------------------------------------------------------------------
 
-    ctx.vars._dwOutput_ = _dwOutput_;
-    ctx.payload = _dwOutput_;
+    panic error("DataWeave script was not migrated; manual conversion required");
 }

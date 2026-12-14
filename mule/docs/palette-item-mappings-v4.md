@@ -7530,6 +7530,53 @@ service /mule4 on config {
 
 ```
 
+- ### Logger With Dataweave Parsing Failure
+
+**Input (logger_with_dataweave_parsing_failure.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="loggerFlow">
+        <logger level="INFO" message="#[%dw 2.0&#10;output application/json&#10;---&#10;payload map (item) -&gt; {&#10;    intentionally added this line to fail dw parsing&#10;}]"/>
+    </flow>
+</mule>
+
+```
+**Output (logger_with_dataweave_parsing_failure.bal):**
+```ballerina
+import ballerina/log;
+
+public type Context record {|
+    anydata payload = ();
+|};
+
+public function loggerFlow(Context ctx) {
+    string logMessage0 = _dwMethod(ctx);
+    log:printInfo(logMessage0.toJsonString());
+}
+
+public function _dwMethod(Context ctx) returns string {
+
+    // TODO: DATAWEAVE PARSING FAILED.
+    // ------------------------------------------------------------------------
+    // Error details: line 5:18 no viable alternative at input '(item)->{intentionallyadded'
+    // ------------------------------------------------------------------------
+    // %dw 2.0
+    // output application/json
+    // ---
+    // payload map (item) -> {
+    //     intentionally added this line to fail dw parsing
+    // }
+    // ------------------------------------------------------------------------
+
+    return "TODO: DataWeave log message was not migrated";
+}
+
+```
+
 - ### Logger With Dataweave Script
 
 **Input (logger_with_dataweave_script.xml):**
@@ -9903,7 +9950,7 @@ payload map (item) -> {
 **Output (transform_message_with_dw_parsing_failure.bal):**
 ```ballerina
 public type Vars record {|
-    any _dwOutput_?;
+    json _dwOutput_?;
 |};
 
 public type Context record {|
@@ -9912,6 +9959,12 @@ public type Context record {|
 |};
 
 public function mule6demoFlow(Context ctx) {
+    json _dwOutput_ = transformMessage(ctx);
+    ctx.vars._dwOutput_ = _dwOutput_;
+    ctx.payload = _dwOutput_;
+}
+
+public function transformMessage(Context ctx) returns json {
 
     // TODO: DATAWEAVE PARSING FAILED.
     // ------------------------------------------------------------------------
@@ -9925,8 +9978,7 @@ public function mule6demoFlow(Context ctx) {
     // }
     // ------------------------------------------------------------------------
 
-    ctx.vars._dwOutput_ = _dwOutput_;
-    ctx.payload = _dwOutput_;
+    panic error("DataWeave script was not migrated; manual conversion required");
 }
 
 ```
@@ -9960,7 +10012,7 @@ payload update "OrderLine" with (payload.OrderLine filter((orderLine) -> !orderL
 **Output (transform_message_with_multiline_dw_parsing_failure.bal):**
 ```ballerina
 public type Vars record {|
-    any _dwOutput_?;
+    json _dwOutput_?;
 |};
 
 public type Context record {|
@@ -9969,6 +10021,12 @@ public type Context record {|
 |};
 
 public function mule6demoFlow(Context ctx) {
+    json _dwOutput_ = transformMessage(ctx);
+    ctx.vars._dwOutput_ = _dwOutput_;
+    ctx.payload = _dwOutput_;
+}
+
+public function transformMessage(Context ctx) returns json {
 
     // TODO: DATAWEAVE PARSING FAILED.
     // ------------------------------------------------------------------------
@@ -9982,8 +10040,7 @@ public function mule6demoFlow(Context ctx) {
     // payload update "OrderLine" with (payload.OrderLine filter((orderLine) -> !orderLine.IsReturn))
     // ------------------------------------------------------------------------
 
-    ctx.vars._dwOutput_ = _dwOutput_;
-    ctx.payload = _dwOutput_;
+    panic error("DataWeave script was not migrated; manual conversion required");
 }
 
 ```
@@ -10174,6 +10231,72 @@ public function transformMessage(Context ctx) returns json|error => {
 public function formatOrderId(Context ctx) returns string|error => check (ctx.attributes.uriParams.hasKey("order-id") ? ctx.attributes.uriParams.get("order-id") : error("no such uri param"));
 
 public function formatOrderId1(Context ctx) returns string => ((ctx.attributes.uriParams.hasKey("order-id") ? ctx.attributes.uriParams.get("order-id") : ())) ?: "none";
+
+```
+
+- ### Transform Message With Set Variable Parsing Failure
+
+**Input (transform_message_with_set_variable_parsing_failure.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+    <flow name="mule6demoFlow">
+        <ee:transform doc:name="Transform Message">
+            <ee:variables>
+                <ee:set-variable variableName="multiCancel"><![CDATA[%dw 2.0
+output application/json
+---
+payload map (item) -> {
+    intentionally added this line to fail dw parsing
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <logger level="INFO" message="#[vars.multiCancel]"/>
+    </flow>
+</mule>
+
+```
+**Output (transform_message_with_set_variable_parsing_failure.bal):**
+```ballerina
+import ballerina/log;
+
+public type Vars record {|
+    json multiCancel?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+|};
+
+public function mule6demoFlow(Context ctx) {
+    json multiCancel = transformMessage(ctx);
+    ctx.vars.multiCancel = multiCancel;
+    log:printInfo(ctx.vars?.multiCancel.toString());
+}
+
+public function transformMessage(Context ctx) returns json {
+
+    // TODO: DATAWEAVE PARSING FAILED.
+    // ------------------------------------------------------------------------
+    // Error details: line 5:18 no viable alternative at input '(item)->{intentionallyadded'
+    // ------------------------------------------------------------------------
+    // %dw 2.0
+    // output application/json
+    // ---
+    // payload map (item) -> {
+    //     intentionally added this line to fail dw parsing
+    // }
+    // ------------------------------------------------------------------------
+
+    panic error("DataWeave script was not migrated; manual conversion required");
+}
 
 ```
 

@@ -41,4 +41,10 @@ public class LoggerTest extends AbstractBlockTest {
         testMule4ToBal("logger/logger_with_dataweave_script_no_output.xml",
                 "logger/logger_with_dataweave_script_no_output.bal");
     }
+
+    @Test
+    public void testLoggerWithDataWeaveParsingFailure() {
+        testMule4ToBal("logger/logger_with_dataweave_parsing_failure.xml",
+                "logger/logger_with_dataweave_parsing_failure.bal");
+    }
 }

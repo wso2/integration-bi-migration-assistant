@@ -41,6 +41,7 @@ public class DWContext {
     public boolean inDefaultOperand = false;
     public boolean inKeyAccess = false;
     public boolean isSingleExpression = false;
+    public boolean isLogMessage = false;
 
     public DWContext(Context toolContext, List<BallerinaModel.Statement> statementList) {
         this.parentStatements = statementList;

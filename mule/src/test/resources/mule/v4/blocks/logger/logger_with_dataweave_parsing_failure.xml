@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="loggerFlow">
+        <logger level="INFO" message="#[%dw 2.0&#10;output application/json&#10;---&#10;payload map (item) -&gt; {&#10;    intentionally added this line to fail dw parsing&#10;}]"/>
+    </flow>
+</mule>

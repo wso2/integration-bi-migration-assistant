@@ -41,6 +41,12 @@ public class TransformMessageTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testSetVariableWithDWParsingFailure() {
+        testMule4ToBal("transform-message/transform_message_with_set_variable_parsing_failure.xml",
+                "transform-message/transform_message_with_set_variable_parsing_failure.bal");
+    }
+
+    @Test
     public void testTransformMessageWithMultilineDWParsingFailure() {
         testMule4ToBal("transform-message/transform_message_with_multiline_dw_parsing_failure.xml",
                 "transform-message/transform_message_with_multiline_dw_parsing_failure.bal");
