@@ -98,6 +98,21 @@ public class ApiSpecTestGeneratorTest {
     }
 
     @Test
+    public void testChecksEachItemOfArrayExampleAgainstEnum() {
+        ApiType markets = new ApiType.Array(new ApiType.StringEnum(List.of("FR", "US")), Constraints.NONE);
+        Operation listOrders = new Operation("get", "/orders", List.of(),
+                List.of(new Parameter("market", markets, true, Optional.of("[\"FR\", \"DE\"]"))),
+                List.of(new Parameter("x-markets", markets, true, Optional.of("[\"US\",\"FR\"]"))),
+                Map.of(), Map.of(), List.of(), List.of());
+
+        String source = generate(List.of(listOrders),
+                Optional.of(new ServiceAddress("ordersListener", "", List.of(listOrders))));
+
+        assertStatusTest(source, "testGetOrdersAnswersNotImplemented",
+                "ordersConfigClient->get(\"/orders?market=FR\", {\"x-markets\": \"US\"})", 501);
+    }
+
+    @Test
     public void testListsOperationsWithoutValidRequest() {
         Parameter marketId = new Parameter("marketId", new ApiType.Scalar(ScalarKind.STRING,
                 new Constraints(Optional.of("^[A-Z]{2}$"), Optional.empty(), Optional.empty(), Optional.empty(),

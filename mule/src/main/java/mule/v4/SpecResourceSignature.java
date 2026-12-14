@@ -180,9 +180,22 @@ public record SpecResourceSignature(String resourcePath, List<Parameter> paramet
     private static String valueType(ApiType type, Map<String, ApiType> types) {
         ApiType resolved = nonNil(resolve(type, types, new HashSet<>()), types);
         if (resolved instanceof ApiType.Array array) {
-            return scalarType(array.items(), types).orElse("string") + "[]";
+            return literalUnion(array.items(), types).or(() -> scalarType(array.items(), types)).orElse("string")
+                    + "[]";
         }
-        return scalarType(resolved, types).orElse("string");
+        return literalUnion(resolved, types).or(() -> scalarType(resolved, types)).orElse("string");
+    }
+
+    // Query and header bindings reject a value outside the union with 400, as APIkit does; a path parameter stays
+    // string, since a resource path that does not match answers 404 instead
+    private static Optional<String> literalUnion(ApiType type, Map<String, ApiType> types) {
+        if (!(nonNil(resolve(type, types, new HashSet<>()), types) instanceof ApiType.StringEnum stringEnum)) {
+            return Optional.empty();
+        }
+        String union = stringEnum.values().stream()
+                .map(ApiTypeGenerator::stringLiteral)
+                .collect(Collectors.joining("|"));
+        return Optional.of(stringEnum.values().size() > 1 ? "(" + union + ")" : union);
     }
 
     private static Optional<String> scalarType(ApiType type, Map<String, ApiType> types) {
