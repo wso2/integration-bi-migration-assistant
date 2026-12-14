@@ -152,6 +152,26 @@ public class SpecResourceSignatureTest {
     }
 
     @Test
+    public void testRequiredHeaderPresence() {
+        ApiType marketId = new ApiType.Scalar(ScalarKind.STRING, new Constraints(Optional.of("^[A-Z]{2}$"),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty()));
+        Operation operation = operation("/orders/{orderId}", List.of(param("orderId", STRING, true)), List.of(),
+                List.of(param("client-id", STRING, true), param("x-trace", STRING, false),
+                        param("ID", INTEGER, true), param("market", marketId, true)),
+                Map.of());
+
+        SpecResourceSignature signature = of(operation, Map.of(), Optional.empty());
+        Assert.assertEquals(rendered(signature), List.of(
+                "@http:Header {name: \"client-id\"} string? clientId",
+                "@http:Header {name: \"x-trace\"} string? xTrace",
+                "@http:Header {name: \"ID\"} int id",
+                "@http:Header Market market",
+                "http:Request request"));
+        Assert.assertEquals(signature.presenceCheckedHeaders(), List.of("client-id"));
+    }
+
+    @Test
     public void testChoosesPayloadByMediaType() {
         Map<String, Body> jsonAndXml = new LinkedHashMap<>();
         jsonAndXml.put("application/json", UNTYPED_BODY);
@@ -179,7 +199,7 @@ public class SpecResourceSignatureTest {
 
         SpecResourceSignature signature = of(operation, Map.of(), Optional.empty());
         Assert.assertEquals(rendered(signature).subList(0, 2), List.of(
-                "@http:Header {name: \"payload\"} string payloadHeader",
+                "@http:Header {name: \"payload\"} string? payloadHeader",
                 "@http:Payload json payload"));
         Assert.assertEquals(signature.payloadRef(), Optional.of("payload"));
     }

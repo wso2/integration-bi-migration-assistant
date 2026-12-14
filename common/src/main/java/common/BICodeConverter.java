@@ -213,6 +213,7 @@ public final class BICodeConverter {
         }
         return switch (prefix) {
             case "http" -> List.of(new BallerinaModel.Import("ballerina", "http"));
+            case "httpscerr" -> List.of(new BallerinaModel.Import("ballerina", "http.httpscerr"));
             case "xslt" -> List.of(new BallerinaModel.Import("ballerina", "xslt"));
             case "xmldata" -> List.of(new BallerinaModel.Import("ballerina", "data.xmldata"));
             case "jsondata" -> List.of(new BallerinaModel.Import("ballerina", "data.jsondata"));
