@@ -102,6 +102,8 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
     private static final String ON_CREATE_FUNCTION = "onCreate";
 
     private static final String LISTENER_SUFFIX = "Listener";
+    private static final List<String> GENERATED_NAME_SUFFIXES = List.of(LISTENER_SUFFIX, "Port", "Host",
+            "KeyStorePath", "KeyStorePassword", "InitialContextFactory", "ProviderUrl", "Username", "Password", "Path");
     private static final String ROOT_BASE_PATH = "/";
     // An inbound endpoint has no per-path/per-method dispatch of its own: every request that arrives on
     // its listener is forwarded to the same sequence, so the generated resource matches any method and
@@ -111,6 +113,15 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
     private static final String CALLER_PARAM = "caller";
     private static final String REQUEST_PARAM = "request";
     private static final String ERROR_OPTIONAL_TYPE = "error?";
+
+    /**
+     * Returns the module-level names generated for an inbound endpoint, so other converters can avoid them.
+     */
+    @NotNull
+    public static List<String> generatedNames(String inboundEndpointName) {
+        String baseName = ConversionUtils.lowerFirst(inboundEndpointName);
+        return GENERATED_NAME_SUFFIXES.stream().map(suffix -> baseName + suffix).toList();
+    }
 
     @Override
     public void convert(SynapseNode node, ConversionContext context) {

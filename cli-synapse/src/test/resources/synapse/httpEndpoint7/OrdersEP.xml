@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generates ordersTokenUrl, as endpoint OrdersToken would; the scope value contains a line break. -->
+<endpoint name="Orders" xmlns="http://ws.apache.org/ns/synapse">
+    <http uri-template="http://localhost:9000/orders">
+        <authentication>
+            <oauth>
+                <clientCredentials>
+                    <clientId>id</clientId>
+                    <clientSecret>secret</clientSecret>
+                    <tokenUrl>http://localhost:9000/token</tokenUrl>
+                    <requestParameters>
+                        <parameter name="scope">read&#10;write&#9;all</parameter>
+                    </requestParameters>
+                </clientCredentials>
+            </oauth>
+        </authentication>
+    </http>
+</endpoint>

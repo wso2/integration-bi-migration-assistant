@@ -75,7 +75,7 @@ public class ConversionContext {
     private final Map<String, Function> converterFunctions = new LinkedHashMap<>();
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
-    private final Set<String> endpointBaseNames = new HashSet<>();
+    private final Set<String> endpointNames = new HashSet<>();
     private final List<UnsupportedEntry> unsupported = new ArrayList<>();
 
     private DependencyGraph dependencyGraph;
@@ -184,12 +184,16 @@ public class ConversionContext {
     }
 
     /**
-     * Claims {@code baseName} as the prefix of an HTTP endpoint's generated module variables, returning false if
-     * another endpoint already holds it. Preserved across {@link #clearArtifactOutput()}, because every endpoint's
+     * Claims every module variable name an endpoint could generate, returning false (and claiming none) if another
+     * endpoint already holds any of them. Preserved across {@link #clearArtifactOutput()}, because every endpoint's
      * variables share one module.
      */
-    public boolean reserveEndpointBaseName(String baseName) {
-        return endpointBaseNames.add(baseName);
+    public boolean reserveEndpointNames(List<String> names) {
+        if (names.stream().anyMatch(endpointNames::contains)) {
+            return false;
+        }
+        endpointNames.addAll(names);
+        return true;
     }
 
     public void addFunction(Function function) {

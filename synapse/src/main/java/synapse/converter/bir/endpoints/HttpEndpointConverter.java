@@ -31,13 +31,13 @@ import common.ConversionUtils;
 import org.jetbrains.annotations.NotNull;
 import synapse.converter.ConversionContext;
 import synapse.converter.ConversionContext.UnsupportedEntry;
+import synapse.converter.bir.InboundEndpointConverter;
 import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.EndpointAuth;
 import synapse.model.Synapse.EndpointAuth.BasicAuth;
 import synapse.model.Synapse.EndpointAuth.OAuth;
 import synapse.model.Synapse.EndpointLeaf.HttpLeaf;
 import synapse.model.Synapse.EndpointTimeout;
-import synapse.model.Synapse.Kind;
 import synapse.model.Synapse.OAuthGrant;
 import synapse.model.Synapse.Param;
 
@@ -71,6 +71,8 @@ final class HttpEndpointConverter {
     private static final Import HTTP_IMPORT = new Import("ballerina", "http");
     private static final Import OAUTH2_IMPORT = new Import("ballerina", "oauth2");
     private static final String CLIENT_TYPE = "final http:Client";
+    private static final List<String> GENERATED_NAME_SUFFIXES = List.of("Url", "Client", "Username", "Password",
+            "TokenUrl", "RefreshToken", "ClientId", "ClientSecret");
     private static final List<String> DEPLOY_TIME_REFERENCE_PREFIXES = List.of("$SYSTEM:", "$FILE:", "$CUSTOM_",
             "${configs.");
     static final String UNSUPPORTED_CATEGORY = "Unsupported endpoint configuration";
@@ -112,21 +114,29 @@ final class HttpEndpointConverter {
         context.addImports(ConversionContext.MAIN_BAL_FILE, List.of(HTTP_IMPORT));
     }
 
-    // Every generated name is <baseName><suffix>, so a base distinct from other endpoints' bases and from inbound
-    // endpoint bases (which share suffixes such as Username/Password) keeps all module variables distinct.
+    // Claims every name the endpoint could generate, so the choice doesn't depend on which grant or auth it uses,
+    // and checks them against the module-level names of sequences and inbound endpoints in any conversion order.
     @NotNull
     private static String uniqueBaseName(Endpoint endpoint, ConversionContext context) {
-        Set<String> inboundEndpointBases = context.dependencyGraph().nodes().keySet().stream()
-                .filter(artifact -> artifact.kind() == Kind.INBOUND_ENDPOINT)
-                .map(artifact -> ConversionUtils.lowerFirst(artifact.name()))
+        Set<String> otherArtifactNames = context.dependencyGraph().nodes().keySet().stream()
+                .flatMap(artifact -> switch (artifact.kind()) {
+                    case SEQUENCE -> Stream.of(artifact.name());
+                    case INBOUND_ENDPOINT -> InboundEndpointConverter.generatedNames(artifact.name()).stream();
+                    default -> Stream.<String>empty();
+                })
                 .collect(Collectors.toSet());
         String candidate = ConversionUtils.convertToCamelCaseIdentifier(endpoint.name());
         String baseName = candidate;
-        for (int suffix = 2; inboundEndpointBases.contains(baseName) || !context.reserveEndpointBaseName(baseName);
-             suffix++) {
+        for (int suffix = 2; !reserveGeneratedNames(baseName, otherArtifactNames, context); suffix++) {
             baseName = candidate + suffix;
         }
         return baseName;
+    }
+
+    private static boolean reserveGeneratedNames(String baseName, Set<String> otherArtifactNames,
+                                                 ConversionContext context) {
+        List<String> names = GENERATED_NAME_SUFFIXES.stream().map(suffix -> baseName + suffix).toList();
+        return names.stream().noneMatch(otherArtifactNames::contains) && context.reserveEndpointNames(names);
     }
 
     // The base is everything up to the first placeholder, query or fragment, cut back to a whole path segment.
@@ -284,7 +294,24 @@ final class HttpEndpointConverter {
 
     @NotNull
     private static StringConstant stringLiteral(String value) {
-        return new StringConstant(value.replace("\\", "\\\\").replace("\"", "\\\""));
+        StringBuilder literal = new StringBuilder();
+        value.codePoints().forEach(codePoint -> {
+            switch (codePoint) {
+                case '\\' -> literal.append("\\\\");
+                case '"' -> literal.append("\\\"");
+                case '\n' -> literal.append("\\n");
+                case '\r' -> literal.append("\\r");
+                case '\t' -> literal.append("\\t");
+                default -> {
+                    if (Character.isISOControl(codePoint)) {
+                        literal.append(String.format(Locale.ROOT, "\\u{%X}", codePoint));
+                    } else {
+                        literal.appendCodePoint(codePoint);
+                    }
+                }
+            }
+        });
+        return new StringConstant(literal.toString());
     }
 
     static void report(ConversionContext context, String category, String tag, String detail,

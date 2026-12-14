@@ -157,8 +157,9 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
   endpoint therefore stops the migrated program from starting; every OAuth endpoint is reported as approximated.
 - An `https://` endpoint's `http:Client` trusts Ballerina's default truststore, not MI's client truststore
   (`deployment.toml`); a backend with a private CA needs `secureSocket` added manually.
-- Two endpoints whose names map to the same identifier (e.g. `OrderEP` and `orderEP`), or an endpoint that
-  shares its name with an inbound endpoint, get a numeric suffix (`orderEP2…`) on their generated names.
+- An endpoint whose generated names would clash with another endpoint's (e.g. `OrderEP` and `orderEP`, or
+  `Orders` with OAuth and `OrdersToken`, which both need `ordersTokenUrl`), with an inbound endpoint's, or with a
+  sequence function gets a numeric suffix (`orderEP2…`) on all of its generated names.
 - `<proxy>` services, `<log>`, `<filter>` and other mediators/artifacts are not converted, but they no
   longer fail the migration: they are surfaced as TODOs (see [Unsupported constructs](#unsupported-constructs-todos)).
 - `<outSequence>` (the out flow) is not yet migrated. `<faultSequence>` (the error flow) is now

@@ -17,6 +17,7 @@
  */
 package synapse.reader;
 
+import org.jetbrains.annotations.NotNull;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import synapse.converter.TestUtils;
@@ -95,6 +96,7 @@ public class SynapseConfigReaderTest {
     }
 
     @DataProvider
+    @NotNull
     public Object[][] otherEndpointKinds() {
         return new Object[][]{
                 {"<endpoint name=\"OtherEP\" xmlns=\"http://ws.apache.org/ns/synapse\">"
@@ -135,6 +137,7 @@ public class SynapseConfigReaderTest {
                 </endpoint>""");
     }
 
+    @NotNull
     private static List<SynapseNode> parseArtifact(String xml) throws IOException {
         Path artifact = Files.createTempFile("synapse-endpoint-test", ".xml");
         try {
