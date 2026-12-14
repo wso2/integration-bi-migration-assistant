@@ -45,6 +45,7 @@ import synapse.converter.bir.BIRConverter;
 import synapse.converter.bir.InboundEndpointConverter;
 import synapse.converter.bir.SequenceConverter;
 import synapse.converter.bir.endpoints.EndpointConverter;
+import synapse.converter.bir.mediators.CallConverter;
 import synapse.converter.bir.mediators.classmediator.source.CfrDecompiler;
 import synapse.converter.bir.mediators.classmediator.source.Decompiler;
 import synapse.converter.bir.mediators.classmediator.source.JavaSourceResolver;
@@ -192,6 +193,8 @@ public final class SynapseConverter {
         // these fixed functions
         context.reserveFunctionName(RESPOND_FUNCTION);
         context.reserveFunctionName(EMIT_PAYLOAD_FUNCTION);
+        context.reserveFunctionName(CallConverter.CALL_FUNCTION);
+        context.reserveFunctionName(CallConverter.REST_URL_POSTFIX_FUNCTION);
 
         Path sourceRoot = sourceRoot(sourcePath);
         registerUnsupportedArtifacts(dependencyGraph, context, sourceRoot);
@@ -363,7 +366,7 @@ public final class SynapseConverter {
         }
         context.addImports(ConversionContext.TYPES_BAL_FILE, List.of(new Import("ballerina", "http")));
         context.addRecord(new ModuleTypeDef(VARIABLES_TYPE, RecordTypeDesc.closedRecord(variableFields)));
-        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(List.of(
+        List<RecordField> contextFields = new ArrayList<>(List.of(
                 new RecordField(VARIABLES_FIELD, new BallerinaType(VARIABLES_TYPE)),
                 new RecordField(PAYLOAD_FIELD, BuiltinType.ANYDATA, new NilConstant()),
                 new RecordField(HEADERS_FIELD, new MapTypeDesc(BuiltinType.STRING),
@@ -371,7 +374,13 @@ public final class SynapseConverter {
                 new RecordField(AXIS2_FIELD, new MapTypeDesc(BuiltinType.ANYDATA),
                         new MappingConstructor(List.of())),
                 new RecordField(STATUS_CODE_FIELD, BuiltinType.INT, true),
-                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)))));
+                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)));
+        // Only for projects with a <call>, so other output is unchanged.
+        if (context.callsEndpoints()) {
+            contextFields.add(new RecordField(ConversionContext.REST_URL_POSTFIX_FIELD, BuiltinType.STRING,
+                    TypeConverter.stringLiteral("")));
+        }
+        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(contextFields)));
     }
 
     private static void addRespondFunction(ConversionContext context) {

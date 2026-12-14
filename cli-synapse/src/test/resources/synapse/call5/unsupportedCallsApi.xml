@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/unsupported" name="UnsupportedCallsApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <call>
+                <endpoint>
+                    <http method="get" uri-template="http://localhost:9000/inline"/>
+                </endpoint>
+            </call>
+            <call>
+                <endpoint key-expression="get-property('epKey')"/>
+            </call>
+            <call/>
+            <call>
+                <endpoint key="LegacyAddressEP"/>
+            </call>
+            <call>
+                <endpoint key="OperatorEP"/>
+            </call>
+            <call>
+                <endpoint key="StockEP"/>
+                <source type="custom">//order</source>
+            </call>
+            <call>
+                <endpoint key="StockEP"/>
+                <target type="variable">stock</target>
+            </call>
+            <call blocking="true" axis2xml="/opt/conf/axis2_client.xml">
+                <endpoint key="StockEP"/>
+            </call>
+            <call>
+                <endpoint key="MissingEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

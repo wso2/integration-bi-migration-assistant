@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/users" name="UsersApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource uri-template="/profile">
+        <inSequence>
+            <sequence key="fetchUser"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

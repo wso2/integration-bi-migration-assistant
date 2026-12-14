@@ -17,16 +17,19 @@
  */
 package synapse.converter;
 
+import common.BallerinaModel.Expression.StringConstant;
 import common.BallerinaModel.Function;
 import common.BallerinaModel.Parameter;
 import common.BallerinaModel.Statement;
 import common.BallerinaModel.Statement.BallerinaStatement;
 import common.BallerinaModel.TypeDesc.BallerinaType;
+import org.jetbrains.annotations.NotNull;
 import synapse.expression.SynapseExpressionEmitter;
 import synapse.model.SynapseType;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Bridges the gap between the type a Synapse expression evaluates to and the type a property expects,
@@ -54,6 +57,29 @@ public final class TypeConverter {
     private static final String VALUE_PARAM = "v";
 
     private TypeConverter() {
+    }
+
+    /** {@code value} as an escaped Ballerina string literal. */
+    @NotNull
+    public static StringConstant stringLiteral(String value) {
+        StringBuilder literal = new StringBuilder();
+        value.codePoints().forEach(codePoint -> {
+            switch (codePoint) {
+                case '\\' -> literal.append("\\\\");
+                case '"' -> literal.append("\\\"");
+                case '\n' -> literal.append("\\n");
+                case '\r' -> literal.append("\\r");
+                case '\t' -> literal.append("\\t");
+                default -> {
+                    if (Character.isISOControl(codePoint)) {
+                        literal.append(String.format(Locale.ROOT, "\\u{%X}", codePoint));
+                    } else {
+                        literal.appendCodePoint(codePoint);
+                    }
+                }
+            }
+        });
+        return new StringConstant(literal.toString());
     }
 
     private enum BalType {

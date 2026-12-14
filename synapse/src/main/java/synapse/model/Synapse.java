@@ -250,6 +250,39 @@ public record Synapse() {
         AUTHORIZATION_CODE
     }
 
+    // <call blocking="true|false">
+    //   <endpoint key=".."/>?
+    //   <source type="body|property|inline|custom" contentType="..">..</source>?
+    //   <target type="body|property|variable">..</target>?
+    // </call>
+    // unsupportedParts: attributes with no Ballerina mapping.
+    public record Call(Kind kind, CallEndpoint endpoint, boolean blocking, Optional<CallSource> source,
+                       Optional<CallTarget> target, List<UnsupportedPart> unsupportedParts, String rawXml)
+            implements SynapseNode {
+        public Call(CallEndpoint endpoint, boolean blocking, Optional<CallSource> source, Optional<CallTarget> target,
+                    List<UnsupportedPart> unsupportedParts, String rawXml) {
+            this(Kind.CALL, endpoint, blocking, source, target, unsupportedParts, rawXml);
+        }
+    }
+
+    public sealed interface CallEndpoint {
+        // <endpoint key="name"/>
+        record KeyRef(String key) implements CallEndpoint {
+        }
+
+        // An inline endpoint, key-expression or no endpoint; description is used in the report.
+        record NotConvertible(String description) implements CallEndpoint {
+        }
+    }
+
+    // value: property name, XPath (custom) or inline content; xmlContent marks inline XML.
+    public record CallSource(String type, String value, boolean xmlContent, String contentType) {
+    }
+
+    // value: property or variable name; empty for a body target.
+    public record CallTarget(String type, String value) {
+    }
+
     // A child element or attribute of an endpoint with no Ballerina mapping, kept verbatim for the report. tag is
     // the element it belongs to (the owning element for an attribute); description names it in the report.
     public record UnsupportedPart(String tag, String description, String rawXml) {
@@ -273,6 +306,7 @@ public record Synapse() {
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
         INBOUND_ENDPOINT,
-        ENDPOINT
+        ENDPOINT,
+        CALL
     }
 }

@@ -23,14 +23,15 @@ import common.BallerinaModel.Expression.Check;
 import common.BallerinaModel.Expression.MappingConstructor;
 import common.BallerinaModel.Expression.MappingConstructor.MappingField;
 import common.BallerinaModel.Expression.NewExpression;
-import common.BallerinaModel.Expression.StringConstant;
 import common.BallerinaModel.Expression.VariableReference;
 import common.BallerinaModel.Import;
 import common.BallerinaModel.ModuleVar;
 import common.ConversionUtils;
 import org.jetbrains.annotations.NotNull;
 import synapse.converter.ConversionContext;
+import synapse.converter.ConversionContext.HttpEndpointClient;
 import synapse.converter.ConversionContext.UnsupportedEntry;
+import synapse.converter.TypeConverter;
 import synapse.converter.bir.InboundEndpointConverter;
 import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.EndpointAuth;
@@ -67,6 +68,8 @@ final class HttpEndpointConverter {
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     // Synapse's TimeoutHandler sends both actions to the fault handler; it rejects any other value at deploy time.
     private static final Set<String> FAULTING_RESPONSE_ACTIONS = Set.of("fault", "discard");
+    private static final Set<String> HTTP_METHODS = Set.of("GET", "POST", "PUT", "DELETE", "HEAD", "PATCH",
+            "OPTIONS");
     private static final String PAYLOAD_AUTH_MODE = "payload";
     private static final Import HTTP_IMPORT = new Import("ballerina", "http");
     private static final Import OAUTH2_IMPORT = new Import("ballerina", "oauth2");
@@ -98,7 +101,7 @@ final class HttpEndpointConverter {
 
         String baseName = uniqueBaseName(endpoint, context);
         String urlVar = baseName + "Url";
-        context.addModuleVar(ModuleVar.configurable(urlVar, STRING, stringLiteral(baseUrl.get())));
+        context.addModuleVar(ModuleVar.configurable(urlVar, STRING, TypeConverter.stringLiteral(baseUrl.get())));
 
         List<MappingField> config = new ArrayList<>();
         endpoint.timeout().flatMap(timeout -> timeoutSeconds(endpoint, timeout, context))
@@ -112,6 +115,21 @@ final class HttpEndpointConverter {
         }
         context.addModuleVar(new ModuleVar(baseName + "Client", CLIENT_TYPE, new Check(new NewExpression(args))));
         context.addImports(ConversionContext.MAIN_BAL_FILE, List.of(HTTP_IMPORT));
+        context.registerHttpEndpointClient(endpoint.name(), new HttpEndpointClient(baseName + "Client",
+                httpMethod(http.method()), withoutLegacyPrefix(http.uriTemplate()).substring(baseUrl.get().length())));
+    }
+
+    // HTTPEndpointFactory keeps only these methods; any other value is dropped, like an absent one.
+    @NotNull
+    private static String httpMethod(String method) {
+        String upperCase = method.trim().toUpperCase(Locale.ROOT);
+        return HTTP_METHODS.contains(upperCase) ? upperCase : "";
+    }
+
+    @NotNull
+    private static String withoutLegacyPrefix(String uriTemplate) {
+        return (uriTemplate.startsWith(LEGACY_ENCODING_PREFIX)
+                ? uriTemplate.substring(LEGACY_ENCODING_PREFIX.length()) : uriTemplate).trim();
     }
 
     // Claims every name the endpoint could generate, so the choice doesn't depend on which grant or auth it uses,
@@ -142,9 +160,7 @@ final class HttpEndpointConverter {
     // The base is everything up to the first placeholder, query or fragment, cut back to a whole path segment.
     @NotNull
     private static Optional<String> staticBaseUrl(String uriTemplate) {
-        String template = uriTemplate.startsWith(LEGACY_ENCODING_PREFIX)
-                ? uriTemplate.substring(LEGACY_ENCODING_PREFIX.length()) : uriTemplate;
-        Matcher matcher = URI_TEMPLATE.matcher(template.trim());
+        Matcher matcher = URI_TEMPLATE.matcher(withoutLegacyPrefix(uriTemplate));
         if (!matcher.matches()) {
             return Optional.empty();
         }
@@ -258,8 +274,8 @@ final class HttpEndpointConverter {
                         + param.value() + "') at deploy time, so it is left out of optionalParams; manual "
                         + "conversion required.", endpoint.rawXml());
             } else {
-                optionalParams.add(new MappingField(stringLiteral(param.name()).toString(),
-                        stringLiteral(param.value())));
+                optionalParams.add(new MappingField(TypeConverter.stringLiteral(param.name()).toString(),
+                        TypeConverter.stringLiteral(param.value())));
             }
         }
         if (!optionalParams.isEmpty()) {
@@ -283,35 +299,13 @@ final class HttpEndpointConverter {
                     + "' in Config.toml.", endpoint.rawXml());
             defaultValue = "";
         }
-        context.addModuleVar(ModuleVar.configurable(varName, STRING, stringLiteral(defaultValue)));
+        context.addModuleVar(ModuleVar.configurable(varName, STRING, TypeConverter.stringLiteral(defaultValue)));
         return new MappingField(field, new VariableReference(varName));
     }
 
     // The forms Synapse's ResolverFactory substitutes when the endpoint is deployed.
     private static boolean isDeployTimeReference(String value) {
         return DEPLOY_TIME_REFERENCE_PREFIXES.stream().anyMatch(value::startsWith);
-    }
-
-    @NotNull
-    private static StringConstant stringLiteral(String value) {
-        StringBuilder literal = new StringBuilder();
-        value.codePoints().forEach(codePoint -> {
-            switch (codePoint) {
-                case '\\' -> literal.append("\\\\");
-                case '"' -> literal.append("\\\"");
-                case '\n' -> literal.append("\\n");
-                case '\r' -> literal.append("\\r");
-                case '\t' -> literal.append("\\t");
-                default -> {
-                    if (Character.isISOControl(codePoint)) {
-                        literal.append(String.format(Locale.ROOT, "\\u{%X}", codePoint));
-                    } else {
-                        literal.appendCodePoint(codePoint);
-                    }
-                }
-            }
-        });
-        return new StringConstant(literal.toString());
     }
 
     static void report(ConversionContext context, String category, String tag, String detail,

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/shop" name="ShopApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/items/{id}?view={view}">
+        <inSequence>
+            <call>
+                <endpoint key="ItemsEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/echo">
+        <inSequence>
+            <call>
+                <endpoint key="EchoEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

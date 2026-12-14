@@ -19,6 +19,8 @@ package synapse.model;
 
 import synapse.model.DependencyGraph.ArtifactNode;
 import synapse.model.Synapse.Api;
+import synapse.model.Synapse.Call;
+import synapse.model.Synapse.CallEndpoint;
 import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
@@ -37,33 +39,38 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
 /**
  * Resolves the artifacts that a given {@link ArtifactNode} depends on.
  *
- * <p>Only sequence dependencies are considered for now: an artifact's mediator tree is walked for
- * {@code <sequence key="..."/>} references, and each key is matched against the known sequence
- * artifacts. References that match no known sequence are reported as unresolved.
+ * <p>Collects {@code <sequence key>} and {@code <call>} endpoint-key references. An unknown sequence key is
+ * reported as unresolved; an unknown endpoint key is left to the call converter.
  */
 public class DependencyResolver {
 
     private final Map<String, ArtifactNode> sequencesByName;
+    private final Map<String, ArtifactNode> endpointsByName;
     private final Set<ArtifactNode> unresolvedNodes = new LinkedHashSet<>();
 
     public DependencyResolver(List<ArtifactNode> nodes) {
         this.sequencesByName = new HashMap<>();
+        this.endpointsByName = new HashMap<>();
         for (ArtifactNode node : nodes) {
             if (node.kind() == Kind.SEQUENCE) {
                 sequencesByName.put(node.name(), node);
+            } else if (node.kind() == Kind.ENDPOINT) {
+                endpointsByName.put(node.name(), node);
             }
         }
     }
 
     public List<ArtifactNode> resolve(ArtifactNode artifact) {
         Set<String> sequenceKeys = new LinkedHashSet<>();
-        collectSequenceKeys(findArtifact(artifact), sequenceKeys);
+        Set<String> endpointKeys = new LinkedHashSet<>();
+        collectKeys(findArtifact(artifact), sequenceKeys, endpointKeys);
 
         List<ArtifactNode> resolved = new ArrayList<>();
         for (String key : sequenceKeys) {
@@ -74,6 +81,7 @@ public class DependencyResolver {
                 unresolvedNodes.add(new ArtifactNode(Kind.SEQUENCE + ":" + key, key, Kind.SEQUENCE, null));
             }
         }
+        endpointKeys.stream().map(endpointsByName::get).filter(Objects::nonNull).forEach(resolved::add);
         return resolved;
     }
 
@@ -103,28 +111,33 @@ public class DependencyResolver {
         };
     }
 
-    private void collectSequenceKeys(SynapseNode node, Set<String> sequenceKeys) {
+    private void collectKeys(SynapseNode node, Set<String> sequenceKeys, Set<String> endpointKeys) {
         switch (node) {
-            case Api api -> api.resources().forEach(resource -> collectSequenceKeys(resource, sequenceKeys));
+            case Api api -> api.resources().forEach(resource -> collectKeys(resource, sequenceKeys, endpointKeys));
             case Resource resource -> {
                 if (resource.inSequence() != null) {
-                    collectSequenceKeys(resource.inSequence(), sequenceKeys);
+                    collectKeys(resource.inSequence(), sequenceKeys, endpointKeys);
                 }
                 switch (resource.faultSequenceRef()) {
                     case FaultSequenceRef.KeyRef(String key) -> sequenceKeys.add(key);
                     case FaultSequenceRef.Inline(FaultSequence faultSequence) ->
-                            collectSequenceKeys(faultSequence, sequenceKeys);
+                            collectKeys(faultSequence, sequenceKeys, endpointKeys);
                     case FaultSequenceRef.None ignored -> { }
                 }
                 addImplicitDefaultFaultSequenceKey(resource, sequenceKeys);
             }
             case InSequence inSequence ->
-                    inSequence.mediators().forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys));
+                    inSequence.mediators().forEach(mediator -> collectKeys(mediator, sequenceKeys, endpointKeys));
             case FaultSequence faultSequence ->
-                    faultSequence.mediators().forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys));
+                    faultSequence.mediators().forEach(mediator -> collectKeys(mediator, sequenceKeys, endpointKeys));
             case Sequence sequence ->
-                    sequence.mediators().forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys));
+                    sequence.mediators().forEach(mediator -> collectKeys(mediator, sequenceKeys, endpointKeys));
             case SequenceMediator sequenceMediator -> sequenceKeys.add(sequenceMediator.key());
+            case Call call -> {
+                if (call.endpoint() instanceof CallEndpoint.KeyRef(String key)) {
+                    endpointKeys.add(key);
+                }
+            }
             case InboundEndpoint inboundEndpoint -> {
                 sequenceKeys.add(inboundEndpoint.sequenceKey());
                 if (inboundEndpoint.onErrorRef() instanceof FaultSequenceRef.KeyRef(String key)) {
@@ -139,7 +152,7 @@ public class DependencyResolver {
                 }
             }
             case Unsupported unsupported ->
-                    unsupported.children().forEach(child -> collectSequenceKeys(child, sequenceKeys));
+                    unsupported.children().forEach(child -> collectKeys(child, sequenceKeys, endpointKeys));
             default -> { }
         }
     }

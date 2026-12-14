@@ -22,6 +22,10 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import synapse.model.Synapse.Api;
+import synapse.model.Synapse.Call;
+import synapse.model.Synapse.CallEndpoint;
+import synapse.model.Synapse.CallSource;
+import synapse.model.Synapse.CallTarget;
 import synapse.model.Synapse.ClassMediator;
 import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.EndpointAuth;
@@ -112,6 +116,12 @@ public class SynapseModelGenerator {
     private static final List<String> ENDPOINT_KIND_ATTRIBUTES = List.of("key", "key-expression", "template");
     private static final Set<String> ENDPOINT_KINDS_BEFORE_HTTP = Set.of("address", "wsdl", "default", "loadbalance",
             "dynamicLoadbalance", "serviceDynamicLoadbalance", "failover", "recipientlist");
+
+    private static final String CALL_TAG = "call";
+    private static final String SOURCE_TAG = "source";
+    private static final String TARGET_TAG = "target";
+    // Read by CallMediatorFactory only for a blocking call; absent from the 4.4.0 XSD.
+    private static final List<String> BLOCKING_CLIENT_ATTRIBUTES = List.of("axis2xml", "repository");
 
     private static final String DEFAULT_PROPERTY_SCOPE = "default";
     private static final String DEFAULT_PROPERTY_ACTION = "set";
@@ -464,6 +474,7 @@ public class SynapseModelGenerator {
                 yield new SequenceMediator(key);
             }
             case CLASS_TAG -> readClass(child);
+            case CALL_TAG -> readCall(child);
             // An unsupported mediator is captured verbatim as a to-do rather than dropped. For a
             // control-flow wrapper, its nested mediator sequences are still read so supported children
             // can be converted; all other mediators are opaque leaves.
@@ -471,6 +482,83 @@ public class SynapseModelGenerator {
                     CONTAINER_MEDIATOR_TAGS.contains(child.getTagName())
                             ? collectNestedMediators(child) : List.of());
         };
+    }
+
+    // The runtime default is false, although the XSD says true (CallMediatorFactory).
+    @NotNull
+    private static Call readCall(Element element) {
+        boolean blocking = Boolean.parseBoolean(element.getAttribute("blocking"));
+        List<UnsupportedPart> unsupportedParts = new ArrayList<>();
+        if (blocking) {
+            for (String attribute : BLOCKING_CLIENT_ATTRIBUTES) {
+                if (element.hasAttribute(attribute)) {
+                    String setting = attribute + "=\"" + element.getAttribute(attribute) + "\"";
+                    unsupportedParts.add(new UnsupportedPart(CALL_TAG, "<call> attribute " + setting, setting));
+                }
+            }
+        }
+        return new Call(readCallEndpoint(element), blocking,
+                firstChild(element, SOURCE_TAG).map(SynapseModelGenerator::readCallSource),
+                firstChild(element, TARGET_TAG).map(SynapseModelGenerator::readCallTarget),
+                unsupportedParts, serializeElement(element));
+    }
+
+    @NotNull
+    private static CallEndpoint readCallEndpoint(Element call) {
+        Optional<Element> endpoint = firstChild(call, ENDPOINT_TAG);
+        if (endpoint.isEmpty()) {
+            return new CallEndpoint.NotConvertible("no <endpoint>");
+        }
+        String key = endpoint.get().getAttribute("key");
+        if (!key.isBlank()) {
+            return new CallEndpoint.KeyRef(key.trim());
+        }
+        if (endpoint.get().hasAttribute("key-expression")) {
+            return new CallEndpoint.NotConvertible("an <endpoint key-expression> resolved per message");
+        }
+        return new CallEndpoint.NotConvertible("an inline <endpoint>");
+    }
+
+    // CallMediatorFactory rejects a property or custom source with no text and an inline source with no content.
+    @NotNull
+    private static CallSource readCallSource(Element source) {
+        String type = requiredType(source);
+        String contentType = source.getAttribute("contentType").trim();
+        List<Element> children = childElements(source);
+        if ("inline".equals(type) && !children.isEmpty()) {
+            return new CallSource(type, serializeElement(children.get(0)), true, contentType);
+        }
+        String text = source.getTextContent().trim();
+        if (text.isEmpty() && !"body".equals(type)) {
+            throw new IllegalArgumentException("Synapse call <source type=\"" + type + "\"> must have content.");
+        }
+        return new CallSource(type, text, false, contentType);
+    }
+
+    @NotNull
+    private static CallTarget readCallTarget(Element target) {
+        String type = requiredType(target);
+        String text = target.getTextContent().trim();
+        if (text.isEmpty() && !"body".equals(type)) {
+            throw new IllegalArgumentException("Synapse call <target type=\"" + type + "\"> must name a "
+                    + type + ".");
+        }
+        return new CallTarget(type, text);
+    }
+
+    @NotNull
+    private static String requiredType(Element element) {
+        String type = element.getAttribute("type").trim();
+        if (type.isEmpty()) {
+            throw new IllegalArgumentException("Synapse call <" + element.getTagName()
+                    + "> must define a 'type'.");
+        }
+        return type;
+    }
+
+    @NotNull
+    private static Optional<Element> firstChild(Element parent, String tag) {
+        return childElements(parent).stream().filter(child -> tag.equals(child.getTagName())).findFirst();
     }
 
     @NotNull

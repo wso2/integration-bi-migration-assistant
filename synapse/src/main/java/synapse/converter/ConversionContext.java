@@ -62,6 +62,7 @@ public class ConversionContext {
     public static final String MAIN_BAL_FILE = "main.bal";
     public static final String FUNCTIONS_BAL_FILE = "functions.bal";
     public static final String TYPES_BAL_FILE = "types.bal";
+    public static final String REST_URL_POSTFIX_FIELD = "restUrlPostfix";
 
     private final List<Service> services = new ArrayList<>();
     private final List<Function> functions = new ArrayList<>();
@@ -76,6 +77,7 @@ public class ConversionContext {
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
     private final Set<String> endpointNames = new HashSet<>();
+    private final Map<String, HttpEndpointClient> httpEndpointClients = new HashMap<>();
     private final List<UnsupportedEntry> unsupported = new ArrayList<>();
 
     private DependencyGraph dependencyGraph;
@@ -89,6 +91,12 @@ public class ConversionContext {
 
     public DependencyGraph dependencyGraph() {
         return dependencyGraph;
+    }
+
+    /** Whether any artifact calls an endpoint; Context then carries restUrlPostfix. */
+    public boolean callsEndpoints() {
+        return dependencyGraph != null && dependencyGraph.nodes().values().stream().flatMap(List::stream)
+                .anyMatch(dependency -> dependency.kind() == Synapse.Kind.ENDPOINT);
     }
 
     /** The resolver used to locate a class mediator's original Java source; empty by default. */
@@ -194,6 +202,17 @@ public class ConversionContext {
         }
         endpointNames.addAll(names);
         return true;
+    }
+
+    /** Kept across clearArtifactOutput(): endpoints are converted before their callers. */
+    public void registerHttpEndpointClient(String endpointName, HttpEndpointClient client) {
+        assert endpointName != null && client != null : "endpointName and client must not be null";
+        httpEndpointClients.put(endpointName, client);
+    }
+
+    @NotNull
+    public Optional<HttpEndpointClient> httpEndpointClient(String endpointName) {
+        return Optional.ofNullable(httpEndpointClients.get(endpointName));
     }
 
     public void addFunction(Function function) {
@@ -365,5 +384,9 @@ public class ConversionContext {
     // element name, file is the source artifact (relative to the source root), detail is a human-readable
     // reason, and rawXml is the original Synapse code.
     public record UnsupportedEntry(String category, String tag, String file, String detail, String rawXml) {
+    }
+
+    // method is empty when the endpoint sets none; pathTemplate is the uri-template after the base URL.
+    public record HttpEndpointClient(String clientVar, String method, String pathTemplate) {
     }
 }

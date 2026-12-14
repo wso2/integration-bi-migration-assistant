@@ -18,6 +18,7 @@
 package synapse.converter.bir;
 
 import synapse.converter.ScopeContext;
+import synapse.converter.bir.mediators.CallConverter;
 import synapse.converter.bir.mediators.PayloadFactoryConverter;
 import synapse.converter.bir.mediators.PropertyConverter;
 import synapse.converter.bir.mediators.RespondConverter;
@@ -44,6 +45,7 @@ public final class MediatorConverters {
             Kind.SEQUENCE_MEDIATOR, new SequenceMediatorConverter(),
             Kind.CLASS_MEDIATOR, new ClassMediatorConverter(),
             Kind.RESPOND, new RespondConverter(),
+            Kind.CALL, new CallConverter(),
             Kind.UNSUPPORTED_MEDIATOR, new UnsupportedConverter());
 
     private MediatorConverters() {
@@ -55,14 +57,15 @@ public final class MediatorConverters {
      * A {@code <respond>} mediator (or a call to a sequence that responds, directly or down a call chain)
      * is terminal, so conversion stops at the first one. Every generated function and resource returns
      * {@code error?}, and a respond sends its response through {@code ctx.caller} via the generated
-     * {@code respond} utility rather than by returning an {@code http:Response}.
+     * {@code respond} utility rather than by returning an {@code http:Response}. An unconditional
+     * {@code fail} ({@link ScopeContext#setTerminated(boolean)}) also stops conversion.
      */
     public static void convertMediators(List<SynapseNode> mediators, ScopeContext context) {
         for (SynapseNode mediator : mediators) {
             BIRConverter<ScopeContext> converter = MEDIATOR_CONVERTERS.getOrDefault(mediator.kind(),
                     new UnsupportedConverter());
             converter.convert(mediator, context);
-            if (context.isResponded()) {
+            if (context.isResponded() || context.isTerminated()) {
                 break;
             }
         }

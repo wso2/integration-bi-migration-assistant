@@ -96,6 +96,7 @@ final class FaultSequenceConverter {
         List<Statement> doBody = extractTrailingStatements(resourceContext);
 
         resourceContext.setResponded(false);
+        resourceContext.setTerminated(false);
         seedErrorMessageProperty(resourceContext);
         MediatorConverters.convertMediators(faultMediators, resourceContext);
         List<Statement> onFailBody = extractTrailingStatements(resourceContext);

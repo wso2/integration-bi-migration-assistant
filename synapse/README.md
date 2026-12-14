@@ -63,13 +63,14 @@ The migration tool currently supports the following Synapse elements:
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
+| `<call>` with `<endpoint key="…"/>` naming a converted HTTP endpoint (`blocking`, `<source>` body/property/inline, `<target>` body/property) | `check callEndpoint(ctx, <endpoint>Client, "<METHOD>", <path>, <payload>, …)` through the endpoint's `http:Client`; the response becomes `ctx.payload` (or the target property) and sets `ctx.statusCode` |
 
 ## Unsupported constructs (TODOs)
 
 The migration never aborts on an unsupported construct. Instead, every construct with no Ballerina
 translation is surfaced as a TODO so the generated package still builds around the supported parts:
 
-- **Unsupported mediators** (e.g. `<log>`, `<filter>`, `<switch>`, `<call>`) become a `// TODO` comment
+- **Unsupported mediators** (e.g. `<log>`, `<filter>`, `<switch>`, `<send>`) become a `// TODO` comment
   in the generated function body, carrying the original Synapse XML and its source file. For a
   control-flow wrapper (`<filter>`, `<switch>`, `<foreach>`, `<iterate>`, `<aggregate>`, `<clone>`), the supported
   mediators nested in its branches are still converted best-effort (the wrapper's control flow is not
@@ -100,6 +101,11 @@ translation is surfaced as a TODO so the generated package still builds around t
   the error rather than also responding.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
+- **`<call>` forms with no static `http:Client` target** (an inline `<endpoint>`, `key-expression`, no
+  `<endpoint>`, a key naming an endpoint that got no client, an RFC 6570 operator such as `{+uri.var.x}` in its
+  `uri-template`), a `custom` (XPath) `<source>`, a `variable` `<target>`, an undefined source property, and the
+  blocking-only `axis2xml`/`repository` attributes become inline `// TODO` comments and are recorded in the report.
+  A key naming no endpoint in the project also emits `fail error(...)`, as MI faults there.
 
 Every unsupported case is also aggregated into a `migration_report.md` at the package root (source file
 + original Synapse code per entry). The report is written only when there is at least one unsupported
@@ -146,9 +152,31 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
 
 ## Known limitations
 
-- `<call>` and `<send>` are not converted yet, so a generated endpoint `http:Client` is not invoked
-  anywhere: the endpoint's `method` and the templated part of its `uri-template` (`{uri.var.*}`
-  placeholders, query string, `legacy-encoding:`) are only applied per call and do not appear in the output.
+- `<send>` is not converted yet; a generated endpoint `http:Client` is only invoked by `<call>`.
+- `<call>`: MI reuses the incoming request's method when the endpoint has none. That is used when the call sits in
+  a resource with a single method; elsewhere (a sequence, or a resource with no or several methods) `GET` is
+  used and reported.
+- `<call>`: `{uri.var.x}` / `{query.param.x}` are filled from the enclosing resource's path / query parameter of
+  that name. Any other placeholder is reported: it expands to an empty string when the scope has path or query
+  parameters (MI expands an undefined variable to empty once any `uri.var.*`/`query.param.*` property exists), and
+  is kept unexpanded otherwise (MI then sends the `uri-template` as is). Values are inserted as is, without MI's
+  RFC 6570 percent-encoding (or the `legacy-encoding:` decoding).
+- `<call>`: like MI, a blocking call, or a non-blocking call to an HTTP endpoint with no `method`, appends the API
+  request's path and query after the API context (MI's `REST_URL_POSTFIX`) to the endpoint URL. The generated
+  `Context` carries it as `restUrlPostfix`, set by each API resource; a sequence reached from an inbound endpoint
+  sees an empty postfix.
+- `<call blocking="true">` fails into the fault handler on a non-2xx response other than 400, 409 and 500, as
+  MI's Axis2 blocking sender does; a non-blocking call continues with any response.
+- `<call blocking="true">` in a resource whose request has no body (e.g. `GET`): MI 4.7.0 keeps the inbound
+  `NO_ENTITY_BODY` flag, so a following `<respond/>` sends no body unless a mediator such as `payloadFactory` sets
+  one. The converted code responds with the backend's payload.
+- `<call>`: MI forwards the client's request headers to the backend; the generated `Context` only holds headers
+  set by transport-scope properties, so only those are sent. A non-blocking call copies the backend's response
+  headers into `ctx.headers` (except framing/connection headers and `Content-Type`/`Content-Encoding`: the
+  payload is decoded and its type follows the payload value); a blocking call keeps them, as MI does.
+- `<call>`: a fire-and-forget call (`OUT_ONLY` set to `true`) is converted as a regular request-response call.
+- `<call>` with a `property` target stores the response payload as `json`/`xml`/`string`/`byte[]` in an
+  `anydata` field, not as MI's OM/JSON message, so later string conversions of it may differ (reported).
 - An HTTP endpoint with no `<timeout>` uses the Ballerina client default (30 s) rather than MI's
   transport socket timeout; a `duration` with no `responseAction` (Synapse then drops the timed-out
   message without running the fault sequence) is reported and also keeps the client default.

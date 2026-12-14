@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/payloads" name="PayloadsApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/">
+        <inSequence>
+            <property name="greeting" scope="default" type="STRING" value="hello"/>
+            <call>
+                <endpoint key="EchoEP"/>
+                <source type="property">greeting</source>
+            </call>
+            <call>
+                <endpoint key="EchoEP"/>
+                <source type="inline"><order><id>1</id></order></source>
+            </call>
+            <call>
+                <endpoint key="EchoEP"/>
+                <source type="inline" contentType="application/json">{"inline": true}</source>
+            </call>
+            <call>
+                <endpoint key="EchoEP"/>
+                <source type="body"/>
+                <target type="property">backendResponse</target>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>
