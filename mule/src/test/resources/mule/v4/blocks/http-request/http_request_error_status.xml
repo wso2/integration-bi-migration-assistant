@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+    <http:request-config name="backend_config">
+        <http:request-connection host="localhost" port="8082"/>
+    </http:request-config>
+    <flow name="ordersFlow">
+        <http:listener config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/orders"/>
+        <error-handler>
+            <on-error-propagate type="HTTP:NOT_FOUND">
+                <logger level="ERROR" message="Orders not found"/>
+            </on-error-propagate>
+            <on-error-propagate type="HTTP:UNAUTHORIZED, HTTP:FORBIDDEN, APP:DENIED">
+                <logger level="ERROR" message="Access denied"/>
+            </on-error-propagate>
+            <on-error-propagate type="HTTP:INTERNAL_SERVER_ERROR" when="#[error.description contains 'timeout']">
+                <logger level="ERROR" message="Backend timed out"/>
+            </on-error-propagate>
+            <on-error-propagate type="ANY">
+                <raise-error type="HTTP:SERVICE_UNAVAILABLE" description="Backend failed"/>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="securityFlow">
+        <http:listener config-ref="listener_config" path="/security" allowedMethods="GET"/>
+        <try>
+            <http:request method="GET" config-ref="backend_config" path="/accounts"/>
+            <raise-error type="HTTP:CLIENT_SECURITY" description="Client not allowed"/>
+            <error-handler>
+                <on-error-continue type="HTTP:CLIENT_SECURITY">
+                    <logger level="ERROR" message="Client security error"/>
+                </on-error-continue>
+                <on-error-continue type="MULE:SECURITY">
+                    <logger level="ERROR" message="Security error"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+    </flow>
+</mule>

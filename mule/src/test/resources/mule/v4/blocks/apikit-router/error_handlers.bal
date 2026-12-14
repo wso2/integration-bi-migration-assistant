@@ -144,6 +144,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload5;
             http:Response response = <http:Response>ctx.attributes.response;
             response.statusCode = 500;
+        } else {
+            fail err;
         }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);

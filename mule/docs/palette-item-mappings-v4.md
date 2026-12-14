@@ -258,6 +258,8 @@ service class MuleResponseErrorInterceptor0 {
             ctx.payload = payload5;
             http:Response response = <http:Response>ctx.attributes.response;
             response.statusCode = 500;
+        } else {
+            fail err;
         }
         if ctx.payload !is () {
             (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -1518,6 +1520,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service / on listener_config {
@@ -1535,6 +1539,7 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult0 = check request_config->/orders.get(headers = {"X-Correlation-ID": ctx.vars?.cid1.toString()});
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -1551,6 +1556,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -2248,6 +2275,8 @@ public type Context record {|
     Attributes attributes;
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service / on listener_config {
@@ -2260,11 +2289,34 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult0 = check request_config->/orders.get();
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
     }
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -2319,6 +2371,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string orders_path = "/orders";
 public listener http:Listener listener_config = new (8081);
 
@@ -2333,6 +2387,7 @@ service / on listener_config {
         http:Client request_config = check new ("localhost:8082");
         string queryPath = check pathBuilder0(string `${orders_path}`, {}, {});
         http:Response clientResult0 = check request_config->get(queryPath, headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2353,6 +2408,7 @@ service / on listener_config {
         }
         string queryPath = check pathBuilder1(string `${orders_path}`, {}, {});
         http:Response clientResult1 = check request_config->get(queryPath, headers);
+        check checkHttpResponseStatus(clientResult1);
         ctx.payload = check clientResult1.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2399,6 +2455,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -2485,6 +2563,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service / on listener_config {
@@ -2498,6 +2578,7 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult0 = check request_config->/auto.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2511,6 +2592,7 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult1 = check request_config->/always.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult1);
         ctx.payload = check clientResult1.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2524,6 +2606,7 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult2 = check request_config->/custom.get(headers = {"X-Correlation-ID": ctx.vars?.orderId.toString()});
+        check checkHttpResponseStatus(clientResult2);
         ctx.payload = check clientResult2.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2537,6 +2620,7 @@ service / on listener_config {
         // http client request
         http:Client request_config = check new ("localhost:8082");
         http:Response clientResult3 = check request_config->/'never.get();
+        check checkHttpResponseStatus(clientResult3);
         ctx.payload = check clientResult3.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2550,6 +2634,7 @@ service / on listener_config {
         // http client request
         http:Client never_config = check new ("localhost:8082");
         http:Response clientResult4 = check never_config->/config\-never.get();
+        check checkHttpResponseStatus(clientResult4);
         ctx.payload = check clientResult4.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2563,6 +2648,7 @@ service / on listener_config {
         // http client request
         http:Client never_config = check new ("localhost:8082");
         http:Response clientResult5 = check never_config->/config\-never\-overridden.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult5);
         ctx.payload = check clientResult5.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2583,6 +2669,7 @@ service / on listener_config {
             headers["X-Correlation-ID"] = ctx.correlationId;
         }
         http:Response clientResult6 = check request_config->/explicit.get(headers);
+        check checkHttpResponseStatus(clientResult6);
         ctx.payload = check clientResult6.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -2597,6 +2684,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5558,13 +5667,38 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
 
     // http client request
     http:Client http_request_config = check new ("jsonplaceholder.typicode.com:80");
     http:Response clientResult0 = check http_request_config->/posts/latest.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
     log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5602,11 +5736,14 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function apiFlow(Context ctx) {
 
     // http client request
     http:Client api_request_config = check new ("https://orders.example.com:80/api/v1");
     http:Response clientResult0 = check api_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
 }
 
@@ -5615,7 +5752,30 @@ public function rootFlow(Context ctx) {
     // http client request
     http:Client root_request_config = check new ("https://orders.example.com:80");
     http:Response clientResult1 = check root_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult1);
     ctx.payload = check clientResult1.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5648,6 +5808,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string api_basePath = "/api/v1";
 
 public function demoFlow(Context ctx) {
@@ -5655,7 +5817,30 @@ public function demoFlow(Context ctx) {
     // http client request
     http:Client http_request_config = check new (string `https://orders.example.com:80/${api_basePath}`);
     http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5688,12 +5873,37 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
 
     // http client request
     http:Client http_request_config = check new ("https://orders.example.com:80", timeout = 10);
     http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 // TODO: UNSUPPORTED MULE BLOCK ENCOUNTERED. MANUAL CONVERSION REQUIRED.
@@ -5701,6 +5911,193 @@ public function demoFlow(Context ctx) {
 // <configuration defaultResponseTimeout="10000" shutdownTimeout="5000" xmlns="http://www.mulesoft.org/schema/mule/core"/>
 // ------------------------------------------------------------------------
 
+
+```
+
+- ### Http Request Error Status
+
+**Input (http_request_error_status.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+    <http:request-config name="backend_config">
+        <http:request-connection host="localhost" port="8082"/>
+    </http:request-config>
+    <flow name="ordersFlow">
+        <http:listener config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/orders"/>
+        <error-handler>
+            <on-error-propagate type="HTTP:NOT_FOUND">
+                <logger level="ERROR" message="Orders not found"/>
+            </on-error-propagate>
+            <on-error-propagate type="HTTP:UNAUTHORIZED, HTTP:FORBIDDEN, APP:DENIED">
+                <logger level="ERROR" message="Access denied"/>
+            </on-error-propagate>
+            <on-error-propagate type="HTTP:INTERNAL_SERVER_ERROR" when="#[error.description contains 'timeout']">
+                <logger level="ERROR" message="Backend timed out"/>
+            </on-error-propagate>
+            <on-error-propagate type="ANY">
+                <raise-error type="HTTP:SERVICE_UNAVAILABLE" description="Backend failed"/>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="securityFlow">
+        <http:listener config-ref="listener_config" path="/security" allowedMethods="GET"/>
+        <try>
+            <http:request method="GET" config-ref="backend_config" path="/accounts"/>
+            <raise-error type="HTTP:CLIENT_SECURITY" description="Client not allowed"/>
+            <error-handler>
+                <on-error-continue type="HTTP:CLIENT_SECURITY">
+                    <logger level="ERROR" message="Client security error"/>
+                </on-error-continue>
+                <on-error-continue type="MULE:SECURITY">
+                    <logger level="ERROR" message="Security error"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+    </flow>
+</mule>
+
+```
+**Output (http_request_error_status.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/log;
+import ballerina/uuid;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+    string correlationId = uuid:createType4AsString();
+|};
+
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
+public type APP__DENIED distinct error;
+
+public type HTTP__CLIENT_SECURITY distinct error;
+
+public type MULE__SECURITY distinct error;
+
+public listener http:Listener listener_config = new (8081);
+
+service / on listener_config {
+    function init() returns error? {
+    }
+
+    resource function get orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+        do {
+
+            // http client request
+            http:Client backend_config = check new ("localhost:8082");
+            http:Response clientResult0 = check backend_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+            check checkHttpResponseStatus(clientResult0);
+            ctx.payload = check clientResult0.getJsonPayload();
+        } on fail error err {
+            // TODO: if conditions may require some manual adjustments
+            if err is HttpResponseError && err.detail().statusCode is 404 {
+
+                // on-error-propagate
+
+                log:printError("Orders not found");
+                http:Response response = <http:Response>ctx.attributes.response;
+                response.statusCode = 500;
+            } else if (err is APP__DENIED || err is HttpResponseError && err.detail().statusCode is 401|403) {
+                // on-error-propagate
+                log:printError("Access denied");
+                http:Response response = <http:Response>ctx.attributes.response;
+                response.statusCode = 500;
+            } else if err is HttpResponseError && err.detail().statusCode is 500 && err.message() == "#[error.description contains 'timeout']" {
+                // on-error-propagate
+                log:printError("Backend timed out");
+                http:Response response = <http:Response>ctx.attributes.response;
+                response.statusCode = 500;
+            } else {
+
+                // on-error-propagate
+
+                fail error HttpResponseError("Backend failed", statusCode = 503);
+            }
+        }
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get security(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+        do {
+
+            // http client request
+            http:Client backend_config = check new ("localhost:8082");
+            http:Response clientResult1 = check backend_config->/accounts.get(headers = {"X-Correlation-ID": ctx.correlationId});
+            check checkHttpResponseStatus(clientResult1);
+            ctx.payload = check clientResult1.getJsonPayload();
+            fail error HTTP__CLIENT_SECURITY("Client not allowed");
+        } on fail error err {
+            // TODO: if conditions may require some manual adjustments
+            if (err is HTTP__CLIENT_SECURITY || err is HttpResponseError && err.detail().statusCode is 401|403) {
+
+                // on-error-continue
+
+                log:printError("Client security error");
+            } else if (err is MULE__SECURITY || err is HttpResponseError && err.detail().statusCode is 401|403) {
+                // on-error-continue
+                log:printError("Security error");
+            } else {
+                fail err;
+            }
+        }
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+function getCorrelationId(http:Request request) returns string {
+    // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent
+    string|http:HeaderNotFoundError id = request.getHeader("X-Correlation-ID");
+    if id !is string {
+        id = request.getHeader("MULE_CORRELATION_ID");
+    }
+    return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
+}
 
 ```
 
@@ -5739,13 +6136,38 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
 
     // http client request
     http:Client http_request_config = check new ("https://jsonplaceholder.typicode.com:80");
     http:Response clientResult0 = check http_request_config->/car\-posts/'12/honda\-civic/'991/'1\.1/latest.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
     log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5792,6 +6214,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string backend_orders_path = "/orders/{id}";
 
 public function demoFlow(Context ctx) {
@@ -5807,6 +6231,7 @@ public function demoFlow(Context ctx) {
         select [key, <string>uriParams_nilable.get(key)];
     string queryPath = check pathBuilder0(string `${backend_orders_path}`, uriParams, {});
     http:Response clientResult0 = check backend->get(queryPath, headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
 }
 
@@ -5824,6 +6249,225 @@ function pathBuilder0(string path, map<string> uriParams, map<string> queryParam
         requestPath += (requestPath.includes("?") ? "&" : "?") + string:'join("&", ...queryParts);
     }
     return requestPath;
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
+}
+
+```
+
+- ### Http Request Status Validator
+
+**Input (http_request_status_validator.xml):**
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+    <http:listener-config name="listener_config">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+    <http:request-config name="backend_config">
+        <http:request-connection host="localhost" port="8082"/>
+    </http:request-config>
+    <flow name="ordersFlow">
+        <http:listener config-ref="listener_config" path="/orders" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/orders">
+            <http:response-validator>
+                <http:success-status-code-validator values="200..299,404"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="customersFlow">
+        <http:listener config-ref="listener_config" path="/customers" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/customers">
+            <http:response-validator>
+                <http:success-status-code-validator values="${backend.successCodes}"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="productsFlow">
+        <http:listener config-ref="listener_config" path="/products" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/products">
+            <http:response-validator>
+                <http:failure-status-code-validator values="500..599"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="invoicesFlow">
+        <http:listener config-ref="listener_config" path="/invoices" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/invoices">
+            <http:response-validator>
+                <http:success-status-code-validator values="299..200"/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+    <flow name="paymentsFlow">
+        <http:listener config-ref="listener_config" path="/payments" allowedMethods="GET"/>
+        <http:request method="GET" config-ref="backend_config" path="/payments">
+            <http:response-validator>
+                <http:success-status-code-validator/>
+            </http:response-validator>
+        </http:request>
+    </flow>
+</mule>
+
+```
+**Output (http_request_status_validator.bal):**
+```ballerina
+import ballerina/http;
+import ballerina/uuid;
+
+public type Attributes record {|
+    http:Request request?;
+    http:Response response?;
+    map<string> uriParams = {};
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Attributes attributes;
+    string correlationId = uuid:createType4AsString();
+|};
+
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
+public listener http:Listener listener_config = new (8081);
+
+service / on listener_config {
+    function init() returns error? {
+    }
+
+    resource function get orders(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend_config = check new ("localhost:8082");
+        http:Response clientResult0 = check backend_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult0, [[200, 299], [404, 404]]);
+        ctx.payload = check clientResult0.getJsonPayload();
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get customers(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend_config = check new ("localhost:8082");
+        http:Response clientResult1 = check backend_config->/customers.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        // TODO: fail with HttpResponseError when Mule's response validator (successStatusCodes="${backend.successCodes}") rejects the status of clientResult1
+        ctx.payload = check clientResult1.getJsonPayload();
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get products(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend_config = check new ("localhost:8082");
+        http:Response clientResult2 = check backend_config->/products.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        // TODO: fail with HttpResponseError when Mule's response validator rejects the status of clientResult2
+        ctx.payload = check clientResult2.getJsonPayload();
+
+        // TODO: UNSUPPORTED MULE BLOCK ENCOUNTERED. MANUAL CONVERSION REQUIRED.
+        // ------------------------------------------------------------------------
+        // <http:response-validator xmlns:http="http://www.mulesoft.org/schema/mule/http">
+        //                 <http:failure-status-code-validator values="500..599"/>
+        //             </http:response-validator>/n
+        // ------------------------------------------------------------------------
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get invoices(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend_config = check new ("localhost:8082");
+        http:Response clientResult3 = check backend_config->/invoices.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        // TODO: fail with HttpResponseError when Mule's response validator (successStatusCodes="299..200") rejects the status of clientResult3
+        ctx.payload = check clientResult3.getJsonPayload();
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+
+    resource function get payments(http:Request request) returns http:Response|error {
+        Context ctx = {attributes: {request, response: new}, correlationId: getCorrelationId(request)};
+
+        // http client request
+        http:Client backend_config = check new ("localhost:8082");
+        http:Response clientResult4 = check backend_config->/payments.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        // TODO: fail with HttpResponseError when Mule's response validator rejects the status of clientResult4
+        ctx.payload = check clientResult4.getJsonPayload();
+
+        // TODO: UNSUPPORTED MULE BLOCK ENCOUNTERED. MANUAL CONVERSION REQUIRED.
+        // ------------------------------------------------------------------------
+        // <http:response-validator xmlns:http="http://www.mulesoft.org/schema/mule/http">
+        //                 <http:success-status-code-validator/>
+        //             </http:response-validator>/n
+        // ------------------------------------------------------------------------
+
+        (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
+        return <http:Response>ctx.attributes.response;
+    }
+}
+
+function getCorrelationId(http:Request request) returns string {
+    // Mule takes the caller's X-Correlation-ID, then its MULE_CORRELATION_ID, and makes an ID when neither is sent
+    string|http:HeaderNotFoundError id = request.getHeader("X-Correlation-ID");
+    if id !is string {
+        id = request.getHeader("MULE_CORRELATION_ID");
+    }
+    return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5865,6 +6509,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string http_timeout = "10000";
 
 public function propertyTimeoutFlow(Context ctx) {
@@ -5874,6 +6520,7 @@ public function propertyTimeoutFlow(Context ctx) {
     // TODO: failed to convert responseTimeout ${http.timeout}
     http:Client http_request_config = check new ("https://orders.example.com:80");
     http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
 }
 
@@ -5885,7 +6532,30 @@ public function expressionTimeoutFlow(Context ctx) {
     // TODO: failed to convert responseTimeout #[vars.timeout]
     http:Client http_request_config = check new ("https://orders.example.com:80");
     http:Response clientResult1 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult1);
     ctx.payload = check clientResult1.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5927,11 +6597,14 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function configTimeoutFlow(Context ctx) {
 
     // http client request
     http:Client timeout_request_config = check new ("https://orders.example.com:80", timeout = 5);
     http:Response clientResult0 = check timeout_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
 }
 
@@ -5940,6 +6613,7 @@ public function requestTimeoutFlow(Context ctx) {
     // http client request
     http:Client timeout_request_config = check new ("https://orders.example.com:80", timeout = 2.5);
     http:Response clientResult1 = check timeout_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult1);
     ctx.payload = check clientResult1.getJsonPayload();
 }
 
@@ -5948,7 +6622,30 @@ public function defaultTimeoutFlow(Context ctx) {
     // http client request
     http:Client default_request_config = check new ("https://orders.example.com:80", timeout = 20);
     http:Response clientResult2 = check default_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult2);
     ctx.payload = check clientResult2.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -5993,6 +6690,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.orderId = "1640006670";
 
@@ -6005,7 +6704,30 @@ public function demoFlow(Context ctx) {
         where uriParams_nilable.get(key) is string
         select [key, <string>uriParams_nilable.get(key)];
     http:Response clientResult0 = check order\-hybris\-sapi\-http\-request\-configuration->/orders/[uriParams.get("id")].get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6067,6 +6789,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -6096,6 +6820,7 @@ service /mule4 on listener_config {
             headers["X-Correlation-ID"] = ctx.correlationId;
         }
         http:Response clientResult0 = check order\-hybris\-sapi\-http\-request\-configuration->/[uriParams.get("baseSiteId")]/orders/[uriParams.get("code")].get(headers);
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -6115,6 +6840,28 @@ function getCorrelationId(http:Request request) returns string {
 function getOptionalHeader(http:Request req, string name) returns string? {
     string|http:HeaderNotFoundError value = req.getHeader(name);
     return value is string ? value : ();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6164,6 +6911,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string anypoint_auth_client_id = ?;
 configurable string anypoint_auth_client_secret = ?;
 
@@ -6183,8 +6932,31 @@ public function demoFlow(Context ctx) {
         headers["X-Correlation-ID"] = ctx.correlationId;
     }
     http:Response clientResult0 = check http_request_config->/posts/latest.get(headers);
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
     log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6236,6 +7008,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -6248,6 +7022,7 @@ service /mule4 on listener_config {
         // http client request
         http:Client http_request_config = check new ("https://jsonplaceholder.typicode.com:80");
         http:Response clientResult0 = check http_request_config->/posts/latest.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
         log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
 
@@ -6263,6 +7038,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6315,6 +7112,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -6339,6 +7138,7 @@ service /mule4 on listener_config {
             headers["X-Correlation-ID"] = ctx.correlationId;
         }
         http:Response clientResult0 = check http_request_config->/orders.get(headers);
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
         // TODO: failed to convert #[attributes.headers.'orderType']
 
@@ -6359,6 +7159,28 @@ function getCorrelationId(http:Request request) returns string {
 function getOptionalHeader(http:Request req, string name) returns string? {
     string|http:HeaderNotFoundError value = req.getHeader(name);
     return value is string ? value : ();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6415,6 +7237,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -6443,6 +7267,7 @@ service /mule4 on listener_config {
             where queryParams_nilable.get(key) is string
             select [key, <string>queryParams_nilable.get(key)];
         http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId}, params = check queryParams.cloneWithType());
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -6457,6 +7282,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6625,6 +7472,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.customerId = "C100";
     ctx.vars.orderId = "1001";
@@ -6655,7 +7504,30 @@ public function demoFlow(Context ctx) {
         headers["X-Correlation-ID"] = ctx.correlationId;
     }
     http:Response clientResult0 = check http_request_config->/customers/[uriParams.get("customerId")]/orders/[uriParams.get("order-id")].get(headers, params = check queryParams.cloneWithType());
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6700,6 +7572,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string api_region = "eu";
 
 public function demoFlow(Context ctx) {
@@ -6714,7 +7588,30 @@ public function demoFlow(Context ctx) {
         where uriParams_nilable.get(key) is string
         select [key, <string>uriParams_nilable.get(key)];
     http:Response clientResult0 = check http_request_config->/orders/[string `${api_region}-${uriParams.get("id")}`].get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6759,6 +7656,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.status = "OPEN";
 
@@ -6772,7 +7671,30 @@ public function demoFlow(Context ctx) {
         where queryParams_nilable.get(key) is string
         select [key, <string>queryParams_nilable.get(key)];
     http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId}, params = check queryParams.cloneWithType());
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6829,6 +7751,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -6856,6 +7780,7 @@ service /mule4 on listener_config {
             where queryParams_nilable.get(key) is string
             select [key, <string>queryParams_nilable.get(key)];
         http:Response clientResult0 = check http_request_config->/orders/[uriParams.get("id")]/[uriParams.get("kind")].get(headers = {"X-Correlation-ID": ctx.correlationId}, params = check queryParams.cloneWithType());
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -6870,6 +7795,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -6924,6 +7871,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.marketId = "US";
     ctx.vars.region = "west";
@@ -6946,7 +7895,30 @@ public function demoFlow(Context ctx) {
         headers["X-Correlation-ID"] = ctx.correlationId;
     }
     http:Response clientResult0 = check http_request_config->/orders.get(headers);
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7005,6 +7977,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 configurable string backend_enrich = ?;
 configurable string backend_region = ?;
 configurable string backend_limit = ?;
@@ -7038,6 +8012,7 @@ service /mule4 on listener_config {
             headers["X-Correlation-ID"] = ctx.correlationId;
         }
         http:Response clientResult0 = check backend->/orders.get(headers, params = check queryParams.cloneWithType());
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -7057,6 +8032,28 @@ function getCorrelationId(http:Request request) returns string {
 function getOptionalHeader(http:Request req, string name) returns string? {
     string|http:HeaderNotFoundError value = req.getHeader(name);
     return value is string ? value : ();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7088,12 +8085,37 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
 
     // http client request
     http:Client http_request_config = check new ("https://orders.example.com:80");
     http:Response clientResult0 = check http_request_config->/orders/\{id\}.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7137,6 +8159,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.marketId = "US";
 
@@ -7154,7 +8178,30 @@ public function demoFlow(Context ctx) {
         headers["X-Correlation-ID"] = ctx.correlationId;
     }
     http:Response clientResult0 = check http_request_config->/orders.get(headers);
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7208,6 +8255,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public listener http:Listener listener_config = new (8081);
 
 service /mule4 on listener_config {
@@ -7232,6 +8281,7 @@ service /mule4 on listener_config {
             where queryParams_nilable.get(key) is string
             select [key, <string>queryParams_nilable.get(key)];
         http:Response clientResult0 = check order\-hybris\-sapi\-http\-request\-configuration->/orders/[uriParams.get("id")].get(headers = {"X-Correlation-ID": ctx.correlationId}, params = check queryParams.cloneWithType());
+        check checkHttpResponseStatus(clientResult0);
         ctx.payload = check clientResult0.getJsonPayload();
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
@@ -7246,6 +8296,28 @@ function getCorrelationId(http:Request request) returns string {
         id = request.getHeader("MULE_CORRELATION_ID");
     }
     return id is string ? id : uuid:createType4AsString();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7289,6 +8361,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.orderId = "1001";
 
@@ -7301,7 +8375,30 @@ public function demoFlow(Context ctx) {
         where uriParams_nilable.get(key) is string
         select [key, <string>uriParams_nilable.get(key)];
     http:Response clientResult0 = check http_request_config->/orders/[string `order-${uriParams.get("id")}`].get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7345,6 +8442,8 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
     ctx.vars.orderId = "1001";
 
@@ -7357,7 +8456,30 @@ public function demoFlow(Context ctx) {
         where uriParams_nilable.get(key) is string
         select [key, <string>uriParams_nilable.get(key)];
     http:Response clientResult0 = check http_request_config->/orders/[uriParams.get("id")]/items.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
@@ -7397,13 +8519,38 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
+public type HttpResponseError distinct error<record {|int statusCode; map<string[]> headers?; anydata body?;|}>;
+
 public function demoFlow(Context ctx) {
 
     // http client request
     http:Client http_request_config = check new ("https://jsonplaceholder.typicode.com/todos/1");
     http:Response clientResult0 = check http_request_config->/.get(headers = {"X-Correlation-ID": ctx.correlationId});
+    check checkHttpResponseStatus(clientResult0);
     ctx.payload = check clientResult0.getJsonPayload();
     log:printInfo(string `Received from external API: ${ctx.payload.toString()}`);
+}
+
+function checkHttpResponseStatus(http:Response response, int[][] successRanges = [[200, 399]]) returns HttpResponseError? {
+    int statusCode = response.statusCode;
+    if successRanges.some(range => statusCode >= range[0] && statusCode <= range[1]) {
+        return;
+    }
+    map<string[]> headers = {};
+    foreach string name in response.getHeaderNames() {
+        string[]|http:HeaderNotFoundError values = response.getHeaders(name);
+        if values is string[] {
+            headers[name] = values;
+        }
+    }
+    anydata body = ();
+    string|http:ClientError text = response.getTextPayload();
+    if text is string {
+        // Mule keeps a body that is not sent as JSON as a string
+        json|error jsonBody = response.getContentType().includes("json") ? text.fromJsonString() : text;
+        body = jsonBody is json ? jsonBody : text;
+    }
+    return error HttpResponseError(string `HTTP request failed: ${response.reasonPhrase} (${statusCode})`, statusCode = statusCode, headers = headers, body = body);
 }
 
 ```
