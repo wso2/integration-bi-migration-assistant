@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter1" context="/filter1">
+    <resource methods="POST" uri-template="/regex">
+        <inSequence>
+            <property name="customerType" scope="default" type="STRING" expression="$trp:X-Type"/>
+            <filter source="$ctx:customerType" regex="gold|platinum">
+                <then>
+                    <property name="X-Branch" scope="transport" value="premium"/>
+                </then>
+                <else>
+                    <property name="X-Branch" scope="transport" value="standard"/>
+                </else>
+            </filter>
+            <filter source="$trp:X-Region" regex="eu-.*" description="single branch, nested filter">
+                <property name="X-Region-Group" scope="transport" value="europe"/>
+                <filter source="$trp:X-Vip" regex="yes">
+                    <then>
+                        <property name="X-Vip-Region" scope="transport" value="eu"/>
+                    </then>
+                </filter>
+            </filter>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

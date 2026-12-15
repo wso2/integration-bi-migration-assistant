@@ -2,9 +2,7 @@
 <api xmlns="http://ws.apache.org/ns/synapse" name="FilterNested" context="/orders">
     <resource methods="POST" uri-template="/create">
         <inSequence>
-            <!-- <filter> is unsupported: it becomes a TODO carrying its original XML, but the supported
-                 mediators nested in its <then>/<else> branches are still converted best-effort. -->
-            <filter source="$ctx:type" regex="premium">
+            <filter source="$trp:X-Type" regex="premium">
                 <then>
                     <property name="tier" scope="default" value="premium"/>
                 </then>

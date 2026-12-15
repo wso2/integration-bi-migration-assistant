@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence name="filterThenSeq" xmlns="http://ws.apache.org/ns/synapse">
+    <property name="X-Branch" scope="transport" value="then-sequence"/>
+    <payloadFactory media-type="json">
+        <format>{"from":"sequence"}</format>
+    </payloadFactory>
+</sequence>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence name="filterModeSeq" xmlns="http://ws.apache.org/ns/synapse">
+    <!-- 'mode' is set by the calling API, which is converted after this sequence. -->
+    <filter xpath="$ctx:mode = 'a'">
+        <then>
+            <property name="X-Mode" scope="transport" value="a"/>
+        </then>
+        <else>
+            <property name="X-Mode" scope="transport" value="other"/>
+        </else>
+    </filter>
+</sequence>

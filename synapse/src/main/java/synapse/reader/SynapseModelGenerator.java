@@ -25,6 +25,8 @@ import synapse.model.Synapse.Api;
 import synapse.model.Synapse.ClassMediator;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
+import synapse.model.Synapse.Filter;
+import synapse.model.Synapse.FilterBranch;
 import synapse.model.Synapse.InSequence;
 import synapse.model.Synapse.InboundEndpoint;
 import synapse.model.Synapse.KeyStoreConfig;
@@ -67,6 +69,9 @@ public class SynapseModelGenerator {
     private static final String PROPERTY_TAG = "property";
     private static final String FORMAT_TAG = "format";
     private static final String CLASS_TAG = "class";
+    private static final String FILTER_TAG = "filter";
+    private static final String THEN_TAG = "then";
+    private static final String ELSE_TAG = "else";
     private static final String INBOUND_ENDPOINT_TAG = "inboundEndpoint";
     private static final String PARAMETERS_TAG = "parameters";
     private static final String PARAMETER_TAG = "parameter";
@@ -85,7 +90,7 @@ public class SynapseModelGenerator {
     // so nested recognised mediators can still be converted. Other unsupported mediators (e.g. <log>,
     // whose <property> child is a parameter, not a context-property set) are treated as opaque leaves.
     private static final Set<String> CONTAINER_MEDIATOR_TAGS =
-            Set.of("filter", "switch", "foreach", "iterate", "clone", "aggregate");
+            Set.of("switch", "foreach", "iterate", "clone", "aggregate");
 
     // Child elements of a container mediator that hold a mediator sequence to descend into. Note
     // <sequence> is deliberately excluded: a keyed <sequence key="..."/> is a call mediator, while an
@@ -289,6 +294,7 @@ public class SynapseModelGenerator {
                 yield new SequenceMediator(key);
             }
             case CLASS_TAG -> readClass(child);
+            case FILTER_TAG -> readFilter(child);
             // An unsupported mediator is captured verbatim as a to-do rather than dropped. For a
             // control-flow wrapper, its nested mediator sequences are still read so supported children
             // can be converted; all other mediators are opaque leaves.
@@ -296,6 +302,54 @@ public class SynapseModelGenerator {
                     CONTAINER_MEDIATOR_TAGS.contains(child.getTagName())
                             ? collectNestedMediators(child) : List.of());
         };
+    }
+
+    // Mirrors FilterMediatorFactory: with a <then>, only the first <then>/<else> are read and every other
+    // child is ignored (as are a branch's mediators when it has a sequence key); without one, the children
+    // form the then-branch and an <else> is a deploy error.
+    @NotNull
+    private static Filter readFilter(Element element) {
+        List<String> ignored = new ArrayList<>();
+        Optional<Element> thenElement = firstChild(element, THEN_TAG);
+        if (thenElement.isEmpty()) {
+            List<SynapseNode> mediators = new ArrayList<>();
+            for (Element child : childElements(element)) {
+                if (ELSE_TAG.equals(child.getTagName())) {
+                    ignored.add(serializeElement(child));
+                } else {
+                    mediators.add(readMediator(child));
+                }
+            }
+            return new Filter(optionalAttribute(element, "xpath"), optionalAttribute(element, "source"),
+                    optionalAttribute(element, "regex"), new FilterBranch(Optional.empty(), mediators),
+                    Optional.empty(), ignored);
+        }
+
+        Optional<Element> elseElement = firstChild(element, ELSE_TAG);
+        for (Element child : childElements(element)) {
+            if (child != thenElement.get() && elseElement.map(e -> e != child).orElse(true)) {
+                ignored.add(serializeElement(child));
+            }
+        }
+        return new Filter(optionalAttribute(element, "xpath"), optionalAttribute(element, "source"),
+                optionalAttribute(element, "regex"), readFilterBranch(thenElement.get(), ignored),
+                elseElement.map(branch -> readFilterBranch(branch, ignored)), ignored);
+    }
+
+    private static FilterBranch readFilterBranch(Element branch, List<String> ignored) {
+        if (branch.hasAttribute("sequence")) {
+            childElements(branch).forEach(child -> ignored.add(serializeElement(child)));
+            return new FilterBranch(Optional.of(branch.getAttribute("sequence")), List.of());
+        }
+        return new FilterBranch(Optional.empty(), readMediators(branch));
+    }
+
+    private static Optional<Element> firstChild(Element parent, String tagName) {
+        return childElements(parent).stream().filter(child -> tagName.equals(child.getTagName())).findFirst();
+    }
+
+    private static Optional<String> optionalAttribute(Element element, String name) {
+        return element.hasAttribute(name) ? Optional.of(element.getAttribute(name)) : Optional.empty();
     }
 
     @NotNull

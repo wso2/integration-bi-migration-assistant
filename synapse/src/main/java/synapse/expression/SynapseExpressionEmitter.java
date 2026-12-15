@@ -152,6 +152,16 @@ public final class SynapseExpressionEmitter {
     }
 
     private static ExpressionEval resolveXPathExpression(XPathExpression xpath, String raw) {
+        return emitXPath(xpath, xpath.xpath(), STRING_TYPE, raw);
+    }
+
+    /**
+     * Evaluates {@code expression}, a whole XPath 1.0 expression, over the root {@code xpath} names (the
+     * payload or a property), producing a value of the Ballerina type {@code type}, e.g. {@code boolean} for a
+     * test such as {@code //a = 'x'}.
+     */
+    @NotNull
+    public static ExpressionEval emitXPath(XPathExpression xpath, String expression, String type, String raw) {
         Expression base;
         if (xpath.propertyName().isEmpty()) {
             base = field(CONTEXT_VAR, PAYLOAD_FIELD);
@@ -165,7 +175,7 @@ public final class SynapseExpressionEmitter {
             base = propertyExpr.get();
         }
 
-        return ExpressionEval.transform(genXPathExpr(base, xpath.xpath()));
+        return ExpressionEval.transform(genXPathExpr(base, expression, type));
     }
 
     private static Optional<Expression> resolveScopeExpression(String scope) {
@@ -200,9 +210,9 @@ public final class SynapseExpressionEmitter {
 
     // Coerces the root to xml via convertToXml (rather than an unchecked <xml> cast, which would panic on
     // a non-xml value) before evaluating the XPath through data.xmldata:transform.
-    private static Expression genXPathExpr(Expression root, String xpath) {
+    private static Expression genXPathExpr(Expression root, String xpath, String type) {
         String call = "xmldata:transform(check " + CONVERT_TO_XML_FUNCTION + "(" + root + "), `"
-                + xpath + "`, " + STRING_TYPE + ")";
+                + xpath + "`, " + type + ")";
         return new Check(new BallerinaExpression(call));
     }
 
