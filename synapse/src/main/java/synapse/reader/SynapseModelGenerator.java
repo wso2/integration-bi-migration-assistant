@@ -336,20 +336,23 @@ public class SynapseModelGenerator {
                 elseElement.map(branch -> readFilterBranch(branch, ignored)), ignored);
     }
 
+    @NotNull
+    private static Optional<Element> firstChild(Element parent, String tagName) {
+        return childElements(parent).stream().filter(child -> tagName.equals(child.getTagName())).findFirst();
+    }
+
+    @NotNull
+    private static Optional<String> optionalAttribute(Element element, String name) {
+        return element.hasAttribute(name) ? Optional.of(element.getAttribute(name)) : Optional.empty();
+    }
+
+    @NotNull
     private static FilterBranch readFilterBranch(Element branch, List<String> ignored) {
         if (branch.hasAttribute("sequence")) {
             childElements(branch).forEach(child -> ignored.add(serializeElement(child)));
             return new FilterBranch(Optional.of(branch.getAttribute("sequence")), List.of());
         }
         return new FilterBranch(Optional.empty(), readMediators(branch));
-    }
-
-    private static Optional<Element> firstChild(Element parent, String tagName) {
-        return childElements(parent).stream().filter(child -> tagName.equals(child.getTagName())).findFirst();
-    }
-
-    private static Optional<String> optionalAttribute(Element element, String name) {
-        return element.hasAttribute(name) ? Optional.of(element.getAttribute(name)) : Optional.empty();
     }
 
     @NotNull

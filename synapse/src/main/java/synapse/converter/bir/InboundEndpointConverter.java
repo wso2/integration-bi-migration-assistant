@@ -262,11 +262,9 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
         resourceContext.statements().add(new Statement.BallerinaStatement("ctx.payload = message.content;"));
         MediatorConverters.convertMediators(
                 List.of(new SequenceMediator(inboundEndpoint.sequenceKey())), resourceContext);
-        boolean respondedInMainSequence = resourceContext.isResponded();
         FaultSequenceConverter.wrap(resourceContext, context, inboundEndpoint.onErrorRef(), "onError",
                 "inbound endpoint", false);
-        reportUnsupportedRespondIfNeeded(inboundEndpoint,
-                respondedInMainSequence || resourceContext.isResponded(), context);
+        reportUnsupportedRespondIfNeeded(inboundEndpoint, resourceContext.mayRespond(), context);
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         List<Parameter> parameters = List.of(
@@ -330,11 +328,9 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
         resourceContext.initContextWithoutCaller();
         MediatorConverters.convertMediators(
                 List.of(new SequenceMediator(inboundEndpoint.sequenceKey())), resourceContext);
-        boolean respondedInMainSequence = resourceContext.isResponded();
         FaultSequenceConverter.wrap(resourceContext, context, inboundEndpoint.onErrorRef(), "onError",
                 "inbound endpoint", false);
-        reportUnsupportedRespondIfNeeded(inboundEndpoint,
-                respondedInMainSequence || resourceContext.isResponded(), context);
+        reportUnsupportedRespondIfNeeded(inboundEndpoint, resourceContext.mayRespond(), context);
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         List<Parameter> parameters = List.of(
@@ -463,10 +459,6 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
     // A referenced sequence may already have been converted standalone, assuming an http:Caller, before
     // this inbound endpoint's protocol was known - RespondConverter had no chance to report a <respond/>
     // there, so this surfaces that residual risk instead, even though the shared code can't be fixed here.
-    //
-    // responded is captured by the caller rather than read off resourceContext directly, since
-    // FaultSequenceConverter.wrapInFaultHandler resets isResponded() to false before converting fault
-    // mediators; reading it only after wrap() returns would miss a respond from the main sequence.
     private static void reportUnsupportedRespondIfNeeded(InboundEndpoint inboundEndpoint, boolean responded,
                                                           ConversionContext context) {
         if (!responded) {

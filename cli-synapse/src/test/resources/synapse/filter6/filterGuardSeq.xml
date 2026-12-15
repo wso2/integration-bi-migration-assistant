@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence name="filterGuardSeq" xmlns="http://ws.apache.org/ns/synapse">
+    <filter xpath="$trp:X-Stop = 'yes'">
+        <then>
+            <payloadFactory media-type="json">
+                <format>{"stopped":true}</format>
+            </payloadFactory>
+            <respond/>
+        </then>
+    </filter>
+    <property name="X-Guard" scope="transport" value="passed"/>
+</sequence>

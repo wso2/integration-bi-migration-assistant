@@ -14,7 +14,7 @@ service /filter5 on httpListener {
             if xpathBoolean(ctx.variables.enabled) {
                 ctx.headers["X-Enabled"] = "yes";
             }
-            if check xmldata:transform(check convertToXml(ctx.payload), `boolean(//req/missing)`, boolean) {
+            if (ctx.payload is () ? false : check xmldata:transform(check convertToXml(ctx.payload), `boolean(//req/missing)`, boolean)) {
                 ctx.headers["X-Missing"] = "present";
             } else {
                 ctx.headers["X-Missing"] = "absent";
@@ -22,7 +22,7 @@ service /filter5 on httpListener {
             if convertToString(ctx.statusCode) == "200" || xpathBoolean(ctx.payload) {
                 ctx.headers["X-Operands"] = "yes";
             }
-            if re `gold`.isFullMatch(convertToString(xpathStringOrEmpty(xmldata:transform(check convertToXml(ctx.payload), `//req/type`, string)))) {
+            if re `gold`.isFullMatch(convertToString((ctx.payload is () ? "" : xpathStringOrEmpty(xmldata:transform(check convertToXml(ctx.payload), `//req/type`, string))))) {
                 ctx.headers["X-Gold"] = "yes";
             }
             if convertToString(ctx.variables.neverSet) == "x" {

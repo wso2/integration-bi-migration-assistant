@@ -69,7 +69,8 @@ The migration tool currently supports the following Synapse elements:
 A `<filter>` condition is converted when it is one of:
 
 - `source="…" regex="…"`: `` re `<regex>`.isFullMatch(<source>) ``. As in MI, the regex must match the
-  whole source value. Java-only regex syntax (possessive quantifiers, `\Q…\E`, …) does not compile in Ballerina.
+  whole source value. A leading `(?i)`-style flag group becomes `(?i:…)`; any other pattern Ballerina can't
+  parse (possessive quantifiers, `\Q…\E`, …) is reported as an unsupported condition.
 - `xpath="…"` in this XPath subset: `operand = 'text'`, `operand != 'text'`, a bare `operand` or
   `boolean(operand)`, `true()`, `false()`, `not(…)`, `and`, `or` and parentheses. An operand is anything
   the expression converter supports (`$ctx:name`, `get-property('name')`, `$trp:Header`, `$axis2:HTTP_SC`,
@@ -78,11 +79,12 @@ A `<filter>` condition is converted when it is one of:
   is non-empty. An unset `$ctx:` property reads as `""`. A `$ctx:` property only a caller sets still
   converts, but `get-property('name')` needs the property set earlier in conversion order. A comparison or
   `boolean()` on a payload or property XPath becomes a single `xmldata:transform(…, boolean)` test, so it
-  keeps XPath 1.0 semantics (any matching node, existence, an absent node). An XPath `source` that matches
-  no node reads as `""`.
+  keeps XPath 1.0 semantics (any matching node, existence, an absent node). An XPath over an unset
+  property or an empty payload finds no node. An XPath `source` that matches no node reads as `""`.
 
-A `<respond/>` in only one branch ends the resource with `return;`. If both branches respond, mediators
-after the filter are not converted.
+A `<respond/>` in only one branch ends the resource with `return;`. Inside a sequence it also sets
+`ctx.responded`, a `Context` field added only when needed, and every caller returns when it is set. If both
+branches respond, mediators after the filter are not converted.
 
 Any other condition, such as `${…}` Synapse expressions, `json-eval(…)`, numeric or relational comparisons,
 or a filter with no condition, keeps the `if`/`else` structure. Its condition becomes

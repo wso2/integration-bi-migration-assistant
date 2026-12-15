@@ -42,6 +42,7 @@ public abstract class ScopeContext {
     private boolean contextParam;
     private boolean contextInitialized;
     private boolean responded;
+    private boolean mayRespond;
     private boolean supportsReply = true;
 
     protected ScopeContext(ConversionContext shared) {
@@ -148,6 +149,17 @@ public abstract class ScopeContext {
 
     public void setResponded(boolean responded) {
         this.responded = responded;
+        mayRespond |= responded;
+    }
+
+    /** Whether any path through this scope responds; unlike {@link #isResponded()} it is never reset. */
+    public boolean mayRespond() {
+        return mayRespond;
+    }
+
+    public void markMayRespond() {
+        mayRespond = true;
+        ensureContextAvailable();
     }
 
     /**

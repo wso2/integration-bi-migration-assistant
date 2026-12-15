@@ -17,6 +17,7 @@
  */
 package synapse.expression;
 
+import org.jetbrains.annotations.NotNull;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import synapse.expression.FilterConditionParser.Condition;
@@ -39,6 +40,7 @@ public class FilterConditionParserTest {
     }
 
     @DataProvider
+    @NotNull
     public Object[][] supportedConditions() {
         return new Object[][] {
                 { "$ctx:mode = 'a'", new Compare("$ctx:mode", true, "a") },
@@ -63,6 +65,7 @@ public class FilterConditionParserTest {
     }
 
     @DataProvider
+    @NotNull
     public Object[][] unsupportedConditions() {
         return new Object[][] {
                 { "${payload.age > 18}" },

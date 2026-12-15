@@ -165,6 +165,11 @@ public record Synapse() {
     public record Filter(Kind kind, Optional<String> xpath, Optional<String> source, Optional<String> regex,
                          FilterBranch thenBranch, Optional<FilterBranch> elseBranch, List<String> ignored)
             implements SynapseNode {
+        public Filter {
+            assert xpath != null && source != null && regex != null && thenBranch != null && elseBranch != null
+                    && ignored != null : "filter components must not be null";
+        }
+
         public Filter(Optional<String> xpath, Optional<String> source, Optional<String> regex,
                       FilterBranch thenBranch, Optional<FilterBranch> elseBranch, List<String> ignored) {
             this(Kind.FILTER, xpath, source, regex, thenBranch, elseBranch, ignored);
@@ -173,6 +178,9 @@ public record Synapse() {
 
     // A <then>/<else> branch: a sequence key replaces the inline mediators when present.
     public record FilterBranch(Optional<String> sequenceKey, List<SynapseNode> mediators) {
+        public FilterBranch {
+            assert sequenceKey != null && mediators != null : "branch components must not be null";
+        }
     }
 
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently

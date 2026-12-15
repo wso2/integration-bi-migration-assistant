@@ -61,6 +61,7 @@ public class ConversionContext {
     public static final String MAIN_BAL_FILE = "main.bal";
     public static final String FUNCTIONS_BAL_FILE = "functions.bal";
     public static final String TYPES_BAL_FILE = "types.bal";
+    public static final String RESPONDED_FIELD = "responded";
 
     private final List<Service> services = new ArrayList<>();
     private final List<Function> functions = new ArrayList<>();
@@ -80,6 +81,7 @@ public class ConversionContext {
     private JavaSourceResolver javaSourceResolver = new JavaSourceResolver(List.of());
     private String currentFile = "";
     private boolean sharedListenerDeclared;
+    private boolean respondedFlagUsed;
 
     public void setDependencyGraph(DependencyGraph dependencyGraph) {
         this.dependencyGraph = dependencyGraph;
@@ -261,6 +263,15 @@ public class ConversionContext {
         return Optional.ofNullable(sequenceMetadata.get(name));
     }
 
+    /** Adds Context.responded, which a sequence sets when it responds on only some paths. */
+    public void useRespondedFlag() {
+        respondedFlagUsed = true;
+    }
+
+    public boolean respondedFlagUsed() {
+        return respondedFlagUsed;
+    }
+
     /**
      * Registers a Synapse property so it becomes a field of the generated {@code Context} record. The
      * types seen for a name are accumulated and its scope retained; the {@code Context} record
@@ -333,8 +344,8 @@ public class ConversionContext {
     // carry the http:Caller a respond needs). Both are transitive — reaching a called sequence that
     // responds / sets a property propagates during conversion — so a call site can decide across chains
     // whether to check the call and pass ctx. Only mediators actually reached count: a mediator left
-    // unreached after a respond, say, is not recorded.
-    public record SequenceMetadata(String name, boolean containsRespond, boolean usesContext) {
+    // unreached after a respond, say, is not recorded. mayRespond is whether any path responds.
+    public record SequenceMetadata(String name, boolean containsRespond, boolean mayRespond, boolean usesContext) {
     }
 
     // Types and scope of a Synapse property, retained per property name so the generated Context record

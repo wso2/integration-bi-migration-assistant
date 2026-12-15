@@ -38,19 +38,31 @@ public final class FilterConditionParser {
 
         // operand = 'literal' (equals) or operand != 'literal'.
         record Compare(String operand, boolean equals, String literal) implements Condition {
+            public Compare {
+                assert operand != null && literal != null : "operand and literal must not be null";
+            }
         }
 
         // A bare operand or boolean(operand): XPath truthiness, i.e. a non-empty string value.
         record Truthy(String operand) implements Condition {
+            public Truthy {
+                assert operand != null : "operand must not be null";
+            }
         }
 
         record Constant(boolean value) implements Condition {
         }
 
         record Not(Condition condition) implements Condition {
+            public Not {
+                assert condition != null : "condition must not be null";
+            }
         }
 
         record Binary(Condition left, boolean and, Condition right) implements Condition {
+            public Binary {
+                assert left != null && right != null : "operands must not be null";
+            }
         }
     }
 
@@ -70,6 +82,7 @@ public final class FilterConditionParser {
         return parser.pos == parser.text.length() ? condition : Optional.empty();
     }
 
+    @NotNull
     private Optional<Condition> parseOr() {
         Optional<Condition> left = parseAnd();
         while (left.isPresent() && consumeKeyword("or")) {
@@ -82,6 +95,7 @@ public final class FilterConditionParser {
         return left;
     }
 
+    @NotNull
     private Optional<Condition> parseAnd() {
         Optional<Condition> left = parseUnary();
         while (left.isPresent() && consumeKeyword("and")) {
@@ -94,6 +108,7 @@ public final class FilterConditionParser {
         return left;
     }
 
+    @NotNull
     private Optional<Condition> parseUnary() {
         skipWhitespace();
         if (consume("not(")) {
@@ -128,6 +143,7 @@ public final class FilterConditionParser {
     // Scans to the next top-level whitespace, comparison or closing parenthesis, keeping quoted text,
     // predicates and call arguments (e.g. //a[b='c'], get-property('x')) intact. A top-level union or
     // addition would otherwise be read as part of a property name.
+    @NotNull
     private Optional<String> parseOperand() {
         skipWhitespace();
         int start = pos;
@@ -153,16 +169,16 @@ public final class FilterConditionParser {
         if (quote != 0 || depth != 0 || pos == start) {
             return Optional.empty();
         }
-        String operand = text.substring(start, pos);
-        char first = operand.charAt(0);
-        boolean isLiteral = first == '\'' || first == '"' || Character.isDigit(first) || first == '-';
-        return isLiteral ? Optional.empty() : Optional.of(operand);
+        char first = text.charAt(start);
+        return first == '\'' || first == '"' || Character.isDigit(first) || first == '-' ? Optional.empty()
+                : Optional.of(text.substring(start, pos));
     }
 
     private static boolean isOperandTerminator(char c) {
         return Character.isWhitespace(c) || c == '=' || c == '!' || c == '<' || c == '>' || c == ')';
     }
 
+    @NotNull
     private Optional<String> parseStringLiteral() {
         skipWhitespace();
         if (pos >= text.length()) {
@@ -184,9 +200,8 @@ public final class FilterConditionParser {
     private boolean consumeKeyword(String keyword) {
         skipWhitespace();
         int end = pos + keyword.length();
-        boolean delimited = end < text.length()
-                && (Character.isWhitespace(text.charAt(end)) || text.charAt(end) == '(');
-        if (delimited && text.startsWith(keyword, pos)) {
+        if (end < text.length() && (Character.isWhitespace(text.charAt(end)) || text.charAt(end) == '(')
+                && text.startsWith(keyword, pos)) {
             pos = end;
             return true;
         }

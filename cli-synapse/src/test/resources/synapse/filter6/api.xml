@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter6" context="/filter6">
+    <resource methods="POST" uri-template="/edge">
+        <inSequence>
+            <sequence key="filterGuardSeq"/>
+            <filter source="$trp:X-Tier" regex="(?i)gold">
+                <property name="X-Gold" scope="transport" value="yes"/>
+            </filter>
+            <filter source="$trp:X-Tier" regex="a++">
+                <property name="X-Possessive" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="boolean($ctx:orderData//id)">
+                <property name="X-Order" scope="transport" value="yes"/>
+            </filter>
+            <filter source="$ctx:orderData/status" regex="open">
+                <property name="X-Open" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="$ctx:mode = 'a&#10;b'">
+                <property name="X-Multiline" scope="transport" value="yes"/>
+            </filter>
+            <payloadFactory media-type="json">
+                <format>{"done":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

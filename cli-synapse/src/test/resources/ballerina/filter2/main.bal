@@ -27,7 +27,7 @@ service /filter2 on httpListener {
             } else {
                 ctx.headers["X-Logic"] = "no";
             }
-            if check xmldata:transform(check convertToXml(ctx.payload), `//order/priority = 'high'`, boolean) {
+            if (ctx.payload is () ? false : check xmldata:transform(check convertToXml(ctx.payload), `//order/priority = 'high'`, boolean)) {
                 ctx.headers["X-Priority"] = "high";
             }
             if true {

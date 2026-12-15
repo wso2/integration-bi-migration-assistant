@@ -162,20 +162,21 @@ public final class SynapseExpressionEmitter {
      */
     @NotNull
     public static ExpressionEval emitXPath(XPathExpression xpath, String expression, String type, String raw) {
-        Expression base;
-        if (xpath.propertyName().isEmpty()) {
-            base = field(CONTEXT_VAR, PAYLOAD_FIELD);
-        } else {
-            Optional<Expression> propertyExpr = resolvePropertyExpression(xpath.scope(), xpath.propertyName(), true);
-            if (propertyExpr.isEmpty()) {
-                String reason = "The '" + xpath.scope() + "' scope is not supported for property '"
-                        + xpath.propertyName() + "'.";
-                return ExpressionEval.unsupported(raw, reason);
-            }
-            base = propertyExpr.get();
+        Optional<Expression> root = xpathRoot(xpath);
+        if (root.isEmpty()) {
+            String reason = "The '" + xpath.scope() + "' scope is not supported for property '"
+                    + xpath.propertyName() + "'.";
+            return ExpressionEval.unsupported(raw, reason);
         }
+        return ExpressionEval.transform(genXPathExpr(root.get(), expression, type));
+    }
 
-        return ExpressionEval.transform(genXPathExpr(base, expression, type));
+    /** The value an XPath is evaluated over: the payload or a property; empty for an unsupported scope. */
+    @NotNull
+    public static Optional<Expression> xpathRoot(XPathExpression xpath) {
+        assert xpath != null : "xpath must not be null";
+        return xpath.propertyName().isEmpty() ? Optional.of(field(CONTEXT_VAR, PAYLOAD_FIELD))
+                : resolvePropertyExpression(xpath.scope(), xpath.propertyName(), true);
     }
 
     private static Optional<Expression> resolveScopeExpression(String scope) {
@@ -210,6 +211,7 @@ public final class SynapseExpressionEmitter {
 
     // Coerces the root to xml via convertToXml (rather than an unchecked <xml> cast, which would panic on
     // a non-xml value) before evaluating the XPath through data.xmldata:transform.
+    @NotNull
     private static Expression genXPathExpr(Expression root, String xpath, String type) {
         String call = "xmldata:transform(check " + CONVERT_TO_XML_FUNCTION + "(" + root + "), `"
                 + xpath + "`, " + type + ")";
