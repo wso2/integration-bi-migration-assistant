@@ -139,12 +139,14 @@ public final class SynapseConverter {
      * @param multiRoot     treat each child directory of {@code sourcePath} as a separate project
      * @param orgName       organization name for the generated Ballerina package
      * @param projectName   project name for the generated Ballerina package
+     * @param miVersion     MI version of the source project; when empty it is read from the project's
+     *                      {@code pom.xml}, else {@link MiVersion#DEFAULT} is assumed
      */
     public static void migrateSynapse(String sourcePath, String outputPath, boolean keepStructure,
                                       boolean verbose, boolean dryRun, boolean multiRoot, Optional<String> orgName,
-                                      Optional<String> projectName) {
+                                      Optional<String> projectName, Optional<MiVersion> miVersion) {
         migrateSynapse(sourcePath, outputPath, keepStructure, verbose, dryRun, multiRoot, orgName,
-                projectName, javaSourceRoots(sourcePath), javaArchives(sourcePath), new CfrDecompiler());
+                projectName, miVersion, javaSourceRoots(sourcePath), javaArchives(sourcePath), new CfrDecompiler());
     }
 
     // Explicit source roots only
@@ -152,18 +154,19 @@ public final class SynapseConverter {
                                       boolean verbose, boolean dryRun, boolean multiRoot, Optional<String> orgName,
                                       Optional<String> projectName, List<Path> javaSourceRoots) {
         migrateSynapse(sourcePath, outputPath, keepStructure, verbose, dryRun, multiRoot, orgName,
-                projectName, javaSourceRoots, List.of(), Decompiler.NONE);
+                projectName, Optional.empty(), javaSourceRoots, List.of(), Decompiler.NONE);
     }
 
     /**
-     * As {@link #migrateSynapse(String, String, boolean, boolean, boolean, boolean, Optional, Optional)},
+     * As {@link #migrateSynapse(String, String, boolean, boolean, boolean, boolean, Optional, Optional,
+     * Optional)},
      * but with explicit Java source roots for locating class mediator sources.
      * Used by tests that keep mediator sources in a shared location.
      */
     public static void migrateSynapse(String sourcePath, String outputPath, boolean keepStructure,
                                       boolean verbose, boolean dryRun, boolean multiRoot, Optional<String> orgName,
-                                      Optional<String> projectName, List<Path> javaSourceRoots, List<Path> javaArchives,
-                                      Decompiler decompiler) {
+                                      Optional<String> projectName, Optional<MiVersion> miVersion,
+                                      List<Path> javaSourceRoots, List<Path> javaArchives, Decompiler decompiler) {
 
         if (keepStructure) {
             throw new UnsupportedOperationException("The 'keepStructure' option is not supported yet.");
@@ -185,6 +188,7 @@ public final class SynapseConverter {
 
         ConversionContext context = new ConversionContext();
         context.setDependencyGraph(dependencyGraph);
+        context.setMiVersion(MiVersionResolver.resolve(miVersion, Paths.get(sourcePath)));
         context.setJavaSourceResolver(new JavaSourceResolver(javaSourceRoots, javaArchives, decompiler));
         // Reserved before any artifact is converted, so a class mediator stub can never collide with
         // these fixed functions

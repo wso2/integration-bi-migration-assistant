@@ -43,7 +43,7 @@ public class PropertyScopeTest {
         Path output = Files.createTempDirectory("synapse-unsupported-property-test");
         try {
             SynapseConverter.migrateSynapse(UNSUPPORTED.resolve(project).toString(), output.toString(),
-                    false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"));
+                    false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"), Optional.empty());
 
             Path report = output.resolve("migration_report.md");
             assertTrue(Files.exists(report), "migration_report.md should be generated for " + project);
@@ -74,7 +74,7 @@ public class PropertyScopeTest {
         Path output = Files.createTempDirectory("synapse-unsupported-property-om-test");
         try {
             SynapseConverter.migrateSynapse(UNSUPPORTED.resolve("om-inline-scope").toString(), output.toString(),
-                    false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"));
+                    false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"), Optional.empty());
 
             String reportContent = Files.readString(output.resolve("migration_report.md"));
             assertTrue(reportContent.contains("type=\"OM\""),
