@@ -157,9 +157,35 @@ public record Synapse() {
         }
     }
 
+    // <filter (xpath="..." | source="..." regex="...")>
+    //   ( mediator* | <then [sequence="key"]>mediator*</then> [<else [sequence="key"]>mediator*</else>] )
+    // </filter>
+    // ignored holds the serialized children MI never executes: mediators next to a <then>, or an <else>
+    // without one.
+    public record Filter(Kind kind, Optional<String> xpath, Optional<String> source, Optional<String> regex,
+                         FilterBranch thenBranch, Optional<FilterBranch> elseBranch, List<String> ignored)
+            implements SynapseNode {
+        public Filter {
+            assert xpath != null && source != null && regex != null && thenBranch != null && elseBranch != null
+                    && ignored != null : "filter components must not be null";
+        }
+
+        public Filter(Optional<String> xpath, Optional<String> source, Optional<String> regex,
+                      FilterBranch thenBranch, Optional<FilterBranch> elseBranch, List<String> ignored) {
+            this(Kind.FILTER, xpath, source, regex, thenBranch, elseBranch, ignored);
+        }
+    }
+
+    // A <then>/<else> branch: a sequence key replaces the inline mediators when present.
+    public record FilterBranch(Optional<String> sequenceKey, List<SynapseNode> mediators) {
+        public FilterBranch {
+            assert sequenceKey != null && mediators != null : "branch components must not be null";
+        }
+    }
+
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently
     // dropped. rawXml is the serialized Synapse element; children holds any nested mediators recognised
-    // inside a control-flow wrapper (e.g. a <filter>'s <then>/<else>) so they can still be converted.
+    // inside a control-flow wrapper (e.g. a <switch>'s <case>/<default>) so they can still be converted.
     public record Unsupported(Kind kind, String tag, String rawXml, List<SynapseNode> children)
             implements SynapseNode {
         public Unsupported(String tag, String rawXml, List<SynapseNode> children) {
@@ -218,6 +244,7 @@ public record Synapse() {
         PROPERTY,
         SEQUENCE_MEDIATOR,
         CLASS_MEDIATOR,
+        FILTER,
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
         INBOUND_ENDPOINT

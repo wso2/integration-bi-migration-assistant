@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter2" context="/filter2">
+    <resource methods="POST" uri-template="/xpath">
+        <inSequence>
+            <property name="mode" scope="default" type="STRING" expression="$trp:X-Mode"/>
+            <filter xpath="$ctx:mode = 'a'">
+                <then>
+                    <property name="X-Eq" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter xpath="$trp:X-Mode != 'b'">
+                <then>
+                    <property name="X-Neq" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter xpath="get-property('mode')">
+                <then>
+                    <property name="X-Bare" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter xpath="boolean($trp:X-Flag)">
+                <then>
+                    <property name="X-Bool" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter xpath="$trp:X-A = 'on' and ($trp:X-B = &quot;on&quot; or not($trp:X-C = 'on'))">
+                <then>
+                    <property name="X-Logic" scope="transport" value="yes"/>
+                </then>
+                <else>
+                    <property name="X-Logic" scope="transport" value="no"/>
+                </else>
+            </filter>
+            <filter xpath="//order/priority = 'high'">
+                <then>
+                    <property name="X-Priority" scope="transport" value="high"/>
+                </then>
+            </filter>
+            <filter xpath="true()">
+                <then>
+                    <payloadFactory media-type="json">
+                        <format>{"ok":true}</format>
+                    </payloadFactory>
+                </then>
+            </filter>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

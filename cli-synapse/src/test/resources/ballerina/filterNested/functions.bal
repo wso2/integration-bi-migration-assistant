@@ -1,5 +1,9 @@
 import ballerina/http;
 
+function convertToString(anydata v) returns string {
+    return v.toString();
+}
+
 function respond(Context ctx) returns error? {
     http:Response response = new;
     response.setPayload(ctx.payload);

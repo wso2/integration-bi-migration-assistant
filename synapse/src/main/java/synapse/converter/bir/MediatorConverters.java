@@ -18,6 +18,7 @@
 package synapse.converter.bir;
 
 import synapse.converter.ScopeContext;
+import synapse.converter.bir.mediators.FilterConverter;
 import synapse.converter.bir.mediators.PayloadFactoryConverter;
 import synapse.converter.bir.mediators.PropertyConverter;
 import synapse.converter.bir.mediators.RespondConverter;
@@ -44,6 +45,7 @@ public final class MediatorConverters {
             Kind.SEQUENCE_MEDIATOR, new SequenceMediatorConverter(),
             Kind.CLASS_MEDIATOR, new ClassMediatorConverter(),
             Kind.RESPOND, new RespondConverter(),
+            Kind.FILTER, new FilterConverter(),
             Kind.UNSUPPORTED_MEDIATOR, new UnsupportedConverter());
 
     private MediatorConverters() {

@@ -21,6 +21,8 @@ import synapse.model.DependencyGraph.ArtifactNode;
 import synapse.model.Synapse.Api;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
+import synapse.model.Synapse.Filter;
+import synapse.model.Synapse.FilterBranch;
 import synapse.model.Synapse.InSequence;
 import synapse.model.Synapse.InboundEndpoint;
 import synapse.model.Synapse.Kind;
@@ -137,8 +139,17 @@ public class DependencyResolver {
             }
             case Unsupported unsupported ->
                     unsupported.children().forEach(child -> collectSequenceKeys(child, sequenceKeys));
+            case Filter filter -> {
+                collectBranchSequenceKeys(filter.thenBranch(), sequenceKeys);
+                filter.elseBranch().ifPresent(branch -> collectBranchSequenceKeys(branch, sequenceKeys));
+            }
             default -> { }
         }
+    }
+
+    private void collectBranchSequenceKeys(FilterBranch branch, Set<String> sequenceKeys) {
+        branch.sequenceKey().ifPresent(sequenceKeys::add);
+        branch.mediators().forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys));
     }
 
     // A resource with no faultSequence at all, or a faultSequence key that names no known sequence,

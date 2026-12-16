@@ -28,7 +28,7 @@ import synapse.model.Synapse.Unsupported;
 /**
  * Converts a mediator that has no Ballerina translation. Rather than failing the migration, it emits a
  * {@code // TO}{@code DO} comment carrying the mediator's original Synapse XML and source file, and
- * records the case for the migration report. For a control-flow wrapper (e.g. {@code <filter>}) whose
+ * records the case for the migration report. For a control-flow wrapper (e.g. {@code <switch>}) whose
  * nested mediator sequences were read into {@link Unsupported#children()}, those children are still
  * converted best-effort after the marker — the wrapper's control flow is not applied, so the marker
  * flags that the result needs manual restructuring.

@@ -58,6 +58,11 @@ public class SequenceMediatorConverter implements BIRConverter<ScopeContext> {
         context.statements().add(new Statement.CallStatement(new Expression.Check(call)));
         if (metadata.containsRespond()) {
             context.markResponded();
+        } else if (metadata.mayRespond()) {
+            // The callee set ctx.responded and returned early; stop here too, as MI ends the flow.
+            context.markMayRespond();
+            context.statements().add(new Statement.BallerinaStatement(
+                    "if ctx." + ConversionContext.RESPONDED_FIELD + " { return; }"));
         }
     }
 
