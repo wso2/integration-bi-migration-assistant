@@ -44,6 +44,7 @@ import synapse.converter.bir.APIConverter;
 import synapse.converter.bir.BIRConverter;
 import synapse.converter.bir.InboundEndpointConverter;
 import synapse.converter.bir.SequenceConverter;
+import synapse.converter.bir.endpoints.EndpointConverter;
 import synapse.converter.bir.mediators.classmediator.source.CfrDecompiler;
 import synapse.converter.bir.mediators.classmediator.source.Decompiler;
 import synapse.converter.bir.mediators.classmediator.source.JavaSourceResolver;
@@ -88,7 +89,8 @@ public final class SynapseConverter {
     private static final Map<Kind, BIRConverter<ConversionContext>> ROOT_CONVERTERS = Map.of(
             Kind.API, new APIConverter(),
             Kind.SEQUENCE, new SequenceConverter(),
-            Kind.INBOUND_ENDPOINT, new InboundEndpointConverter());
+            Kind.INBOUND_ENDPOINT, new InboundEndpointConverter(),
+            Kind.ENDPOINT, new EndpointConverter());
 
     private static final String DEFAULT_PORT = "8080";
     private static final String DEFAULT_HOST = "0.0.0.0";

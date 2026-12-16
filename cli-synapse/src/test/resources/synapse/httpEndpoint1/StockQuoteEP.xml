@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="StockQuoteEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="get" uri-template="http://localhost:9000/services/SimpleStockQuoteService"/>
+    <description>Stock quote backend</description>
+</endpoint>

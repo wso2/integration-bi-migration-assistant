@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Becomes function ordersClient(), which endpoint Orders would otherwise also generate. -->
+<sequence name="ordersClient" xmlns="http://ws.apache.org/ns/synapse">
+    <property name="origin" value="orders" scope="default" type="STRING"/>
+</sequence>

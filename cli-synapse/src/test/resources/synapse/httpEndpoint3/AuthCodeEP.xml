@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="AuthCodeEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="put" uri-template="https://api.example.com/v2/profiles">
+        <authentication>
+            <oauth>
+                <authorizationCode>
+                    <clientId>ac-client</clientId>
+                    <clientSecret>ac-secret</clientSecret>
+                    <refreshToken>ac-refresh-token</refreshToken>
+                    <tokenUrl>https://idp.example.com/oauth2/token</tokenUrl>
+                </authorizationCode>
+            </oauth>
+        </authentication>
+    </http>
+</endpoint>

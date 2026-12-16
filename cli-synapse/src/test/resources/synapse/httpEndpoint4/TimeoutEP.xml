@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://ws.apache.org/ns/synapse">
+    <endpoint name="NoActionEP">
+        <http uri-template="http://localhost:9000/no-action">
+            <timeout>
+                <duration>5000</duration>
+            </timeout>
+        </http>
+    </endpoint>
+    <endpoint name="NeverEP">
+        <http uri-template="http://localhost:9000/never">
+            <timeout>
+                <duration>5000</duration>
+                <responseAction>never</responseAction>
+            </timeout>
+        </http>
+    </endpoint>
+    <endpoint name="DynamicCredsEP">
+        <http uri-template="http://localhost:9000/dynamic-creds">
+            <authentication>
+                <oauth>
+                    <clientCredentials>
+                        <clientId>{$ctx:clientId}</clientId>
+                        <clientSecret>secret</clientSecret>
+                        <tokenUrl>http://localhost:9000/token</tokenUrl>
+                        <connectionTimeout>10000</connectionTimeout>
+                    </clientCredentials>
+                </oauth>
+            </authentication>
+        </http>
+    </endpoint>
+    <endpoint name="DynamicUrlEP">
+        <http method="get" uri-template="{uri.var.backendUrl}"/>
+    </endpoint>
+    <endpoint name="DynamicPortEP">
+        <http method="get" uri-template="http://localhost:{uri.var.port}/orders"/>
+    </endpoint>
+    <endpoint name="AddressEP">
+        <address uri="http://localhost:9000/address"/>
+    </endpoint>
+</definitions>
