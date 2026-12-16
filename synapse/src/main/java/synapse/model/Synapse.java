@@ -183,6 +183,29 @@ public record Synapse() {
         }
     }
 
+    // <switch source="..."><case regex="...">mediators</case>*<default>mediators</default>?</switch>
+    // ignored holds the serialized children MI never executes: anything but <case>, and every <default>
+    // after the first.
+    public record Switch(Kind kind, Optional<String> source, List<SwitchCase> cases,
+                         Optional<List<SynapseNode>> defaultMediators, List<String> ignored) implements SynapseNode {
+        public Switch {
+            assert source != null && cases != null && defaultMediators != null && ignored != null
+                    : "switch components must not be null";
+        }
+
+        public Switch(Optional<String> source, List<SwitchCase> cases, Optional<List<SynapseNode>> defaultMediators,
+                      List<String> ignored) {
+            this(Kind.SWITCH, source, cases, defaultMediators, ignored);
+        }
+    }
+
+    // <case regex="...">mediators</case>
+    public record SwitchCase(Optional<String> regex, List<SynapseNode> mediators) {
+        public SwitchCase {
+            assert regex != null && mediators != null : "case components must not be null";
+        }
+    }
+
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently
     // dropped. rawXml is the serialized Synapse element; children holds any nested mediators recognised
     // inside a control-flow wrapper (e.g. a <switch>'s <case>/<default>) so they can still be converted.
@@ -245,6 +268,7 @@ public record Synapse() {
         SEQUENCE_MEDIATOR,
         CLASS_MEDIATOR,
         FILTER,
+        SWITCH,
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
         INBOUND_ENDPOINT

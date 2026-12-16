@@ -37,6 +37,8 @@ import synapse.model.Synapse.Resource;
 import synapse.model.Synapse.Respond;
 import synapse.model.Synapse.Sequence;
 import synapse.model.Synapse.SequenceMediator;
+import synapse.model.Synapse.Switch;
+import synapse.model.Synapse.SwitchCase;
 import synapse.model.Synapse.SynapseNode;
 import synapse.model.Synapse.Unsupported;
 import synapse.model.Synapse.UnsupportedArtifact;
@@ -72,6 +74,9 @@ public class SynapseModelGenerator {
     private static final String FILTER_TAG = "filter";
     private static final String THEN_TAG = "then";
     private static final String ELSE_TAG = "else";
+    private static final String SWITCH_TAG = "switch";
+    private static final String CASE_TAG = "case";
+    private static final String DEFAULT_TAG = "default";
     private static final String INBOUND_ENDPOINT_TAG = "inboundEndpoint";
     private static final String PARAMETERS_TAG = "parameters";
     private static final String PARAMETER_TAG = "parameter";
@@ -90,13 +95,13 @@ public class SynapseModelGenerator {
     // so nested recognised mediators can still be converted. Other unsupported mediators (e.g. <log>,
     // whose <property> child is a parameter, not a context-property set) are treated as opaque leaves.
     private static final Set<String> CONTAINER_MEDIATOR_TAGS =
-            Set.of("switch", "foreach", "iterate", "clone", "aggregate");
+            Set.of("foreach", "iterate", "clone", "aggregate");
 
     // Child elements of a container mediator that hold a mediator sequence to descend into. Note
     // <sequence> is deliberately excluded: a keyed <sequence key="..."/> is a call mediator, while an
     // anonymous <sequence> is a container — they are told apart by their 'key' attribute at read time.
     private static final Set<String> MEDIATOR_SEQUENCE_TAGS =
-            Set.of("then", "else", "case", "default", "target", "onComplete", IN_SEQUENCE_TAG);
+            Set.of("then", "else", "target", "onComplete", IN_SEQUENCE_TAG);
 
     public static List<SynapseNode> generateModel(Element rootElement) {
         List<SynapseNode> nodes = new ArrayList<>();
@@ -295,6 +300,7 @@ public class SynapseModelGenerator {
             }
             case CLASS_TAG -> readClass(child);
             case FILTER_TAG -> readFilter(child);
+            case SWITCH_TAG -> readSwitch(child);
             // An unsupported mediator is captured verbatim as a to-do rather than dropped. For a
             // control-flow wrapper, its nested mediator sequences are still read so supported children
             // can be converted; all other mediators are opaque leaves.
@@ -334,6 +340,25 @@ public class SynapseModelGenerator {
         return new Filter(optionalAttribute(element, "xpath"), optionalAttribute(element, "source"),
                 optionalAttribute(element, "regex"), readFilterBranch(thenElement.get(), ignored),
                 elseElement.map(branch -> readFilterBranch(branch, ignored)), ignored);
+    }
+
+    // Mirrors SwitchMediatorFactory: every <case> in order and the first <default>, wherever they appear; any
+    // other child, and every later <default>, is never executed.
+    @NotNull
+    private static Switch readSwitch(Element element) {
+        List<SwitchCase> cases = new ArrayList<>();
+        Optional<List<SynapseNode>> defaultMediators = Optional.empty();
+        List<String> ignored = new ArrayList<>();
+        for (Element child : childElements(element)) {
+            if (CASE_TAG.equals(child.getTagName())) {
+                cases.add(new SwitchCase(optionalAttribute(child, "regex"), readMediators(child)));
+            } else if (DEFAULT_TAG.equals(child.getTagName()) && defaultMediators.isEmpty()) {
+                defaultMediators = Optional.of(readMediators(child));
+            } else {
+                ignored.add(serializeElement(child));
+            }
+        }
+        return new Switch(optionalAttribute(element, "source"), cases, defaultMediators, ignored);
     }
 
     @NotNull

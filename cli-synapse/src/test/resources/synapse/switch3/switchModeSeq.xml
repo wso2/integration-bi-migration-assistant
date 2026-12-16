@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence name="switchModeSeq" xmlns="http://ws.apache.org/ns/synapse">
+    <switch source="$trp:X-Mode">
+        <case regex="stop">
+            <payloadFactory media-type="json">
+                <format>{"from":"sequence"}</format>
+            </payloadFactory>
+            <respond/>
+        </case>
+        <case regex="tag">
+            <sequence key="switchTagSeq"/>
+        </case>
+    </switch>
+</sequence>

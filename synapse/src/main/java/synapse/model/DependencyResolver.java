@@ -29,6 +29,7 @@ import synapse.model.Synapse.Kind;
 import synapse.model.Synapse.Resource;
 import synapse.model.Synapse.Sequence;
 import synapse.model.Synapse.SequenceMediator;
+import synapse.model.Synapse.Switch;
 import synapse.model.Synapse.SynapseNode;
 import synapse.model.Synapse.Unsupported;
 import synapse.reader.SynapseConfigReader;
@@ -142,6 +143,12 @@ public class DependencyResolver {
             case Filter filter -> {
                 collectBranchSequenceKeys(filter.thenBranch(), sequenceKeys);
                 filter.elseBranch().ifPresent(branch -> collectBranchSequenceKeys(branch, sequenceKeys));
+            }
+            case Switch switchMediator -> {
+                switchMediator.cases().forEach(switchCase ->
+                        switchCase.mediators().forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys)));
+                switchMediator.defaultMediators().ifPresent(mediators ->
+                        mediators.forEach(mediator -> collectSequenceKeys(mediator, sequenceKeys)));
             }
             default -> { }
         }

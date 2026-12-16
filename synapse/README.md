@@ -62,6 +62,7 @@ The migration tool currently supports the following Synapse elements:
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
 | `<filter>` | `if`/`else` (see [Filter conditions](#filter-conditions)); `<then>`/`<else>` mediators or a `sequence="…"` key become the branches, and mediators placed directly under `<filter>` form the single then-branch |
+| `<switch>` | `match` statement (see [Switch cases](#switch-cases)); each `<case>` becomes a clause in order and `<default>` becomes the `_` clause |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
 
 ### Filter conditions
@@ -92,14 +93,42 @@ or a filter with no condition, keeps the `if`/`else` structure. Its condition be
 `migration_report.md`. Children MI never executes (mediators next to a `<then>`, an `<else>` without a
 `<then>`) are reported too. `description`, `traceFilter`, `trace` and `statistics` are ignored.
 
+### Switch cases
+
+A `<switch>` becomes a `match` on its `source`, which supports the same forms as a filter `source`
+(properties, `$trp:`/`$axis2:` headers, `get-property('name')`, payload XPath). As in MI, the cases are tried
+in order, the first whose regex matches the whole value runs, `<default>` runs when none matches, and with
+no `<default>` the flow simply continues. A property or header source is matched as `string?`
+(`convertToOptionalString`): MI skips every case when it is unset, so nil only reaches the `_` clause. A
+payload XPath that matches no node reads as `""`, as in MI.
+
+- A regex that is only `|`-separated literals (`gold`, `silver|bronze`) becomes constant patterns
+  (`"silver"|"bronze" => {…}`). A value an earlier constant clause already takes is dropped, since neither
+  MI nor Ballerina can reach it; a case left with no value is dropped with a comment.
+- Any other regex becomes a guarded clause, `` var switchValue if re `<regex>`.isFullMatch(switchValue) ``
+  (with a `switchValue is string &&` test first for a property or header source).
+  A switch nested in another switch's clause uses `switchValue1`, `switchValue2`, and so on. A leading
+  `(?i)`-style flag group becomes `(?i:…)`.
+- With no `<case>` at all, the `<default>` mediators run unconditionally, as in MI.
+
+`<respond/>` in a branch is handled as for `<filter>`: a responding clause ends with `return;` (inside a
+sequence it also sets `ctx.responded`), and when every clause responds and there is a `<default>`, mediators
+after the switch are not converted.
+
+A `${…}` or `json-eval(…)` source, or a missing one, becomes `match check unsupportedSwitchSource("…")`. A
+case regex Ballerina can't parse (lookaround, possessive quantifiers, a backtick, …) or a missing `regex`
+becomes `_ if check unsupportedSwitchCase("…") => {…}`. Both fail at runtime when reached and are reported
+in `migration_report.md`, as are children MI never executes (anything but `<case>`, and every `<default>`
+after the first). `description`, `traceFilter`, `trace` and `statistics` are ignored.
+
 ## Unsupported constructs (TODOs)
 
 The migration never aborts on an unsupported construct. Instead, every construct with no Ballerina
 translation is surfaced as a TODO so the generated package still builds around the supported parts:
 
-- **Unsupported mediators** (e.g. `<log>`, `<switch>`, `<call>`) become a `// TODO` comment
+- **Unsupported mediators** (e.g. `<log>`, `<call>`) become a `// TODO` comment
   in the generated function body, carrying the original Synapse XML and its source file. For a
-  control-flow wrapper (`<switch>`, `<foreach>`, `<iterate>`, `<aggregate>`, `<clone>`), the supported
+  control-flow wrapper (`<foreach>`, `<iterate>`, `<aggregate>`, `<clone>`), the supported
   mediators nested in its branches are still converted best-effort (the wrapper's control flow is not
   applied — the TODO flags that it needs manual restructuring).
 - **Unsupported top-level artifacts** (e.g. `<proxy>`, `<endpoint>`) are reported in

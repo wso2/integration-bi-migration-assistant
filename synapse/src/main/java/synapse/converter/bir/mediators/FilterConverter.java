@@ -17,27 +17,23 @@
  */
 package synapse.converter.bir.mediators;
 
-import common.BallerinaModel.Expression;
 import common.BallerinaModel.Expression.BallerinaExpression;
 import common.BallerinaModel.Function;
 import common.BallerinaModel.Parameter;
 import common.BallerinaModel.Statement;
 import common.BallerinaModel.TypeDesc.BallerinaType;
-import io.ballerina.compiler.syntax.tree.NodeParser;
 import org.jetbrains.annotations.NotNull;
-import synapse.converter.ConversionContext;
 import synapse.converter.ConversionContext.UnsupportedEntry;
 import synapse.converter.ScopeContext;
-import synapse.converter.SequenceContext;
 import synapse.converter.TypeConverter;
 import synapse.converter.bir.BIRConverter;
 import synapse.converter.bir.MediatorConverters;
+import synapse.converter.bir.mediators.ConditionalBranches.BranchResult;
 import synapse.expression.FilterConditionParser;
 import synapse.expression.FilterConditionParser.Condition;
 import synapse.expression.SynapseExpression;
 import synapse.expression.SynapseExpressionEmitter;
 import synapse.expression.SynapseExpressionEmitter.ExpressionEval;
-import synapse.expression.SynapseExpressionParser;
 import synapse.model.Synapse.Filter;
 import synapse.model.Synapse.FilterBranch;
 import synapse.model.Synapse.SequenceMediator;
@@ -48,8 +44,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+
+import static synapse.converter.bir.mediators.ConditionalBranches.emitValue;
+import static synapse.converter.bir.mediators.ConditionalBranches.escapeXml;
+import static synapse.converter.bir.mediators.ConditionalBranches.failingCall;
+import static synapse.converter.bir.mediators.ConditionalBranches.origin;
+import static synapse.converter.bir.mediators.ConditionalBranches.parseOperand;
+import static synapse.converter.bir.mediators.ConditionalBranches.regexPattern;
+import static synapse.converter.bir.mediators.ConditionalBranches.returnAfterRespond;
+import static synapse.converter.bir.mediators.ConditionalBranches.stringLiteral;
+import static synapse.converter.bir.mediators.ConditionalBranches.stringValue;
+import static synapse.converter.bir.mediators.ConditionalBranches.unlessUnset;
 
 /**
  * Converts {@code <filter>} into an {@code if}/{@code else}. The test follows {@code FilterMediator#test}:
@@ -60,10 +65,7 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
     private static final String CONDITION_CATEGORY = "Unsupported filter condition";
     private static final String ELEMENT_CATEGORY = "Unsupported filter element";
     private static final String UNSUPPORTED_CONDITION_FUNCTION = "unsupportedFilterCondition";
-    private static final String RETURN_STATEMENT = "return;";
-    private static final String XPATH_STRING_FUNCTION = "xpathStringOrEmpty";
     private static final String XPATH_BOOLEAN_FUNCTION = "xpathBoolean";
-    private static final Pattern LEADING_REGEX_FLAGS = Pattern.compile("^\\(\\?([imsx]+)\\)");
     private static final SequenceMediatorConverter SEQUENCE_CONVERTER = new SequenceMediatorConverter();
 
     @Override
@@ -104,11 +106,6 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
     }
 
     @NotNull
-    private static String origin(String file) {
-        return file.isEmpty() ? "" : " (from " + file + ")";
-    }
-
-    @NotNull
     private static Optional<String> convertCondition(Filter filter, ScopeContext context) {
         if (filter.xpath().isPresent()) {
             String xpath = filter.xpath().get();
@@ -122,90 +119,10 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
         return convertRegexCondition(filter.source().get(), filter.regex().get(), context);
     }
 
-    // A backtick or "${" would end or interpolate the regex template, so such patterns are left unsupported.
     @NotNull
     private static Optional<String> convertRegexCondition(String source, String regex, ScopeContext context) {
-        if (regex.contains("`") || regex.contains("${")) {
-            return Optional.empty();
-        }
-        return ballerinaRegex(regex).flatMap(pattern -> parseOperand(source, context)
-                .flatMap(parsed -> emitValue(parsed, source, context))
-                .map(value -> "re `" + pattern + "`.isFullMatch("
-                        + TypeConverter.convertAnyData(value, SynapseType.STRING, context.shared()) + ")"));
-    }
-
-    // Ballerina writes Java's leading (?i) as (?i:...); any other pattern Ballerina can't parse is unsupported.
-    @NotNull
-    private static Optional<String> ballerinaRegex(String regex) {
-        Matcher flags = LEADING_REGEX_FLAGS.matcher(regex);
-        String pattern = flags.find() ? "(?" + flags.group(1) + ":" + regex.substring(flags.end()) + ")" : regex;
-        return NodeParser.parseExpression("re `" + pattern + "`").hasDiagnostics() ? Optional.empty()
-                : Optional.of(pattern);
-    }
-
-    @NotNull
-    private static Optional<SynapseExpression> parseOperand(String raw, ScopeContext context) {
-        SynapseExpression parsed = SynapseExpressionParser.parse(raw, false,
-                context.shared().availableDefaultScopeProperties());
-        if (parsed instanceof SynapseExpression.Literal || parsed instanceof SynapseExpression.UnsupportedCall) {
-            return Optional.empty();
-        }
-        defaultScopePropertyName(parsed).filter(name -> !context.shared().availableDefaultScopeProperties()
-                .contains(name)).ifPresent(name -> context.shared().addProperty(name, "string", "default"));
-        return Optional.of(parsed);
-    }
-
-    // A $ctx: property read before any <property> sets it, e.g. one a caller of this sequence sets (callees
-    // are converted first), still needs a field in the generated Variables record to compile.
-    @NotNull
-    private static Optional<String> defaultScopePropertyName(SynapseExpression parsed) {
-        return switch (parsed) {
-            case SynapseExpression.PropertyExpression property when "ctx".equalsIgnoreCase(property.scope()) ->
-                    Optional.of(property.propertyName());
-            case SynapseExpression.XPathExpression xpath when "ctx".equalsIgnoreCase(xpath.scope())
-                    && !xpath.propertyName().isEmpty() -> Optional.of(xpath.propertyName());
-            default -> Optional.empty();
-        };
-    }
-
-    // Emits the operand's anydata value; an unset property is (), which stringifies to "" as in XPath.
-    @NotNull
-    private static Optional<String> emitValue(SynapseExpression parsed, String raw, ScopeContext context) {
-        ExpressionEval result = SynapseExpressionEmitter.emit(parsed, raw);
-        if (result.warning().isPresent()) {
-            return Optional.empty();
-        }
-        if (!result.requiresXmlData()) {
-            return Optional.of(result.value().toString());
-        }
-        context.importStatements().add(SynapseExpressionEmitter.XML_DATA_IMPORT);
-        TypeConverter.requireConvertToXml(context.shared());
-        String value = requireXPathString(context) + "(" + uncheckedXPath(result.value()) + ")";
-        return Optional.of(parsed instanceof SynapseExpression.XPathExpression xpath
-                ? unlessUnset(xpath, "\"\"", value) : value);
-    }
-
-    // A regex source is read as a string: xmldata:transform fails for an absent node (and for several matching
-    // nodes), where MI's stringValueOf yields "", so the transform is passed unchecked to a helper mapping the
-    // error to "".
-    @NotNull
-    private static String uncheckedXPath(Expression value) {
-        return value instanceof Expression.Check check ? check.callExpr().toString() : value.toString();
-    }
-
-    @NotNull
-    private static String requireXPathString(ScopeContext context) {
-        context.shared().addConverterFunction(new Function(XPATH_STRING_FUNCTION,
-                List.of(new Parameter("value", new BallerinaType("string|error"))), new BallerinaType("string"),
-                List.of(new Statement.BallerinaStatement("return value is string ? value : \"\";"))));
-        return XPATH_STRING_FUNCTION;
-    }
-
-    // An unset property (or an empty payload) is (), which convertToXml rejects; MI's XPath finds no node.
-    @NotNull
-    private static String unlessUnset(SynapseExpression.XPathExpression xpath, String noNode, String value) {
-        return SynapseExpressionEmitter.xpathRoot(xpath)
-                .map(root -> "(" + root + " is () ? " + noNode + " : " + value + ")").orElse(value);
+        return regexPattern(regex).flatMap(pattern -> stringValue(source, context)
+                .map(value -> "re `" + pattern + "`.isFullMatch(" + value + ")"));
     }
 
     @NotNull
@@ -229,12 +146,6 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
     @NotNull
     private static String xpathLiteral(String value) {
         return value.contains("'") ? "\"" + value + "\"" : "'" + value + "'";
-    }
-
-    @NotNull
-    private static String stringLiteral(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-                .replace("\r", "\\r") + "\"";
     }
 
     // XPath boolean(): a boolean as is, a number when non-zero, anything else when its string is non-empty.
@@ -293,12 +204,8 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
                 "TODO: Unsupported Synapse filter condition" + origin(file) + ". " + detail
                         + "\nOriginal Synapse:\n" + snippet));
         context.shared().reportUnsupported(new UnsupportedEntry(CONDITION_CATEGORY, "filter", file, detail, snippet));
-        context.shared().addConverterFunction(new Function(UNSUPPORTED_CONDITION_FUNCTION,
-                List.of(new Parameter("condition", new BallerinaType("string"))),
-                new BallerinaType("boolean|error"),
-                List.of(new Statement.BallerinaStatement(
-                        "return error(\"Unsupported filter condition: \" + condition);"))));
-        return "check " + UNSUPPORTED_CONDITION_FUNCTION + "(" + stringLiteral(snippet) + ")";
+        return failingCall(UNSUPPORTED_CONDITION_FUNCTION, "boolean", "Unsupported filter condition", snippet,
+                context);
     }
 
     @NotNull
@@ -311,42 +218,12 @@ public class FilterConverter implements BIRConverter<ScopeContext> {
     }
 
     @NotNull
-    private static String escapeXml(String value) {
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;");
-    }
-
-    // Converts the branch into the shared scope and then moves the new statements out into the
-    // branch body; each branch starts un-responded.
-    @NotNull
     private static BranchResult convertBranch(Optional<FilterBranch> branch, ScopeContext context) {
         if (branch.isEmpty()) {
             return new BranchResult(new ArrayList<>(), false);
         }
-        context.setResponded(false);
-        List<Statement> statements = context.statements();
-        int start = statements.size();
-        branch.get().sequenceKey().ifPresentOrElse(
+        return ConditionalBranches.convertBranch(context, () -> branch.get().sequenceKey().ifPresentOrElse(
                 key -> SEQUENCE_CONVERTER.convert(new SequenceMediator(key), context),
-                () -> MediatorConverters.convertMediators(branch.get().mediators(), context));
-        List<Statement> added = statements.subList(start, statements.size());
-        List<Statement> body = new ArrayList<>(added);
-        added.clear();
-        boolean responded = context.isResponded();
-        context.setResponded(false);
-        return new BranchResult(body, responded);
-    }
-
-    private record BranchResult(List<Statement> body, boolean responded) {
-    }
-
-    // A sequence's return doesn't end its caller's flow, so it sets ctx.responded for the caller to check.
-    @NotNull
-    private static List<Statement> returnAfterRespond(ScopeContext context) {
-        if (!(context instanceof SequenceContext)) {
-            return List.of(new Statement.BallerinaStatement(RETURN_STATEMENT));
-        }
-        context.shared().useRespondedFlag();
-        return List.of(new Statement.BallerinaStatement("ctx." + ConversionContext.RESPONDED_FIELD + " = true;"),
-                new Statement.BallerinaStatement(RETURN_STATEMENT));
+                () -> MediatorConverters.convertMediators(branch.get().mediators(), context)));
     }
 }

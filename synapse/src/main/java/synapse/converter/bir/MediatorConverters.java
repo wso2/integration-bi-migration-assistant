@@ -23,6 +23,7 @@ import synapse.converter.bir.mediators.PayloadFactoryConverter;
 import synapse.converter.bir.mediators.PropertyConverter;
 import synapse.converter.bir.mediators.RespondConverter;
 import synapse.converter.bir.mediators.SequenceMediatorConverter;
+import synapse.converter.bir.mediators.SwitchConverter;
 import synapse.converter.bir.mediators.UnsupportedConverter;
 import synapse.converter.bir.mediators.classmediator.ClassMediatorConverter;
 import synapse.model.Synapse.Kind;
@@ -46,6 +47,7 @@ public final class MediatorConverters {
             Kind.CLASS_MEDIATOR, new ClassMediatorConverter(),
             Kind.RESPOND, new RespondConverter(),
             Kind.FILTER, new FilterConverter(),
+            Kind.SWITCH, new SwitchConverter(),
             Kind.UNSUPPORTED_MEDIATOR, new UnsupportedConverter());
 
     private MediatorConverters() {

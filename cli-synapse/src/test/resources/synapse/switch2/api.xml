@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Switch2" context="/switch2">
+    <resource methods="POST" uri-template="/route">
+        <inSequence>
+            <switch source="//order/type">
+                <case regex="express">
+                    <payloadFactory media-type="json">
+                        <format>{"route":"express"}</format>
+                    </payloadFactory>
+                    <respond/>
+                </case>
+                <case regex="std.*">
+                    <property name="X-Route" scope="transport" value="standard"/>
+                    <switch source="$trp:X-Region">
+                        <case regex="eu|us">
+                            <property name="X-Region-Route" scope="transport" value="known"/>
+                        </case>
+                        <case regex="(?i)apac.*">
+                            <property name="X-Region-Route" scope="transport" value="apac"/>
+                        </case>
+                    </switch>
+                </case>
+                <default>
+                    <filter source="$trp:X-Fallback" regex="yes">
+                        <then>
+                            <property name="X-Route" scope="transport" value="fallback"/>
+                        </then>
+                    </filter>
+                </default>
+            </switch>
+            <switch source="$trp:X-Priority">
+                <case regex="high">
+                    <property name="X-Priority-Route" scope="transport" value="urgent"/>
+                </case>
+                <default>
+                    <property name="X-Priority-Route" scope="transport" value="normal"/>
+                </default>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/all">
+        <inSequence>
+            <switch source="$trp:X-Answer">
+                <case regex="yes">
+                    <payloadFactory media-type="json">
+                        <format>{"answer":"yes"}</format>
+                    </payloadFactory>
+                    <respond/>
+                </case>
+                <default>
+                    <payloadFactory media-type="json">
+                        <format>{"answer":"no"}</format>
+                    </payloadFactory>
+                    <respond/>
+                </default>
+            </switch>
+        </inSequence>
+    </resource>
+</api>
