@@ -43,6 +43,8 @@ public abstract class ScopeContext {
     private boolean contextInitialized;
     private boolean responded;
     private boolean supportsReply = true;
+    private boolean usesMessageInfo;
+    private boolean logsToAddress;
 
     protected ScopeContext(ConversionContext shared) {
         assert shared != null : "shared ConversionContext must not be null";
@@ -95,6 +97,32 @@ public abstract class ScopeContext {
             return;
         }
         setContextParam(true);
+    }
+
+    /**
+     * Records that this scope reads the message's built-in fields (id, To, correlation id) through
+     * {@code messageInfo(ctx)}, so the resource that owns {@code ctx} seeds them from its request.
+     */
+    public void markUsesMessageInfo() {
+        usesMessageInfo = true;
+        shared.setMessageInfoUsed();
+        ensureContextAvailable();
+    }
+
+    public boolean usesMessageInfo() {
+        return usesMessageInfo;
+    }
+
+    /**
+     * Records that this scope logs the message's To address, which only an HTTP request can supply.
+     */
+    public void markLogsToAddress() {
+        logsToAddress = true;
+        markUsesMessageInfo();
+    }
+
+    public boolean logsToAddress() {
+        return logsToAddress;
     }
 
     public List<Statement> statements() {

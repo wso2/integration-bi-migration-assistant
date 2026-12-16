@@ -47,6 +47,8 @@ bin/
 .cursor
 
 .claude
+synapse/CLAUDE.md
+cli-synapse/CLAUDE.md
 
 # Local dev scripts for swapping the tibco tool jar into WSO2 Integrator (BI)
 scripts/replace-tibco-jar-in-bi.ps1

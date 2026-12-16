@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="LogHeadersSeq">
+    <log level="headers">
+        <property name="event" value="file-received"/>
+    </log>
+    <drop/>
+</sequence>

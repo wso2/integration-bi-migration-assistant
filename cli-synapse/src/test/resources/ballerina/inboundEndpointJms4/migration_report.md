@@ -1,18 +1,18 @@
 # Synapse to Ballerina migration report
 
-11 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
+10 Synapse constructs could not be automatically converted and were left as TODOs in the generated code. Each entry shows the source file and the original Synapse code; review and migrate them manually.
 
-## Unsupported mediator (4)
+## Unsupported log property (1)
 
 ### `<log>` — JMSErrorSeq.xml
 
-Mediator not supported; manual conversion required.
+The expression of log property 'errorCode' could not be converted; the property is omitted from the logged message. Manual conversion required.
 
 ```xml
-<log category="ERROR" xmlns="http://ws.apache.org/ns/synapse">
-        <message>JMS error: ${properties.synapse.ERROR_CODE} - ${properties.synapse.ERROR_MESSAGE}</message>
-    </log>
+<property name="errorCode" expression="get-property('ERROR_CODE')"/>
 ```
+
+## Unsupported mediator (2)
 
 ### `<drop>` — JMSErrorSeq.xml
 
@@ -20,16 +20,6 @@ Mediator not supported; manual conversion required.
 
 ```xml
 <drop xmlns="http://ws.apache.org/ns/synapse"/>
-```
-
-### `<log>` — JMSInjectingSeq.xml
-
-Mediator not supported; manual conversion required.
-
-```xml
-<log category="INFO" logFullPayload="true" xmlns="http://ws.apache.org/ns/synapse">
-        <message>JMS message received: ${payload}</message>
-    </log>
 ```
 
 ### `<drop>` — JMSInjectingSeq.xml

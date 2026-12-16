@@ -25,7 +25,9 @@ import common.BallerinaModel.Expression.StringConstant;
 import common.BallerinaModel.Expression.VariableReference;
 import common.BallerinaModel.Expression.XMLTemplate;
 import common.BallerinaModel.Import;
+import common.ConversionUtils;
 import org.jetbrains.annotations.NotNull;
+import synapse.expression.SynapseExpression.JsonPathExpression;
 import synapse.expression.SynapseExpression.Literal;
 import synapse.expression.SynapseExpression.PropertyExpression;
 import synapse.expression.SynapseExpression.ScopeExpression;
@@ -35,6 +37,7 @@ import synapse.model.SynapseType;
 
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Renders a parsed {@link SynapseExpression} to the Ballerina
@@ -125,9 +128,32 @@ public final class SynapseExpressionEmitter {
                     .map(val -> ExpressionEval.of(val))
                     .orElseGet(() -> ExpressionEval.unsupported(raw, "unsupported Synapse scope in expression"));
             case XPathExpression xpath -> resolveXPathExpression(xpath, raw);
-            case UnsupportedCall call ->
-                    ExpressionEval.unsupported(call.raw(), "unsupported get-property(...) call in expression");
+            case JsonPathExpression jsonPath -> ExpressionEval.of(genJsonPathExpr(jsonPath));
+            case UnsupportedCall call -> ExpressionEval.unsupported(call.raw(), unsupportedCallReason(call.raw()));
         };
+    }
+
+    private static String unsupportedCallReason(String raw) {
+        if (raw.startsWith("get-property(")) {
+            return "unsupported get-property(...) call in expression";
+        }
+        if (raw.startsWith("json-eval(")) {
+            return "unsupported json-eval(...) path in expression (only $ and dotted field paths such as "
+                    + "$.a.b are converted)";
+        }
+        return "unsupported function call in expression";
+    }
+
+    // toJson(), not ensureType(json): a JSON literal in ctx.payload is a map<anydata>, which ensureType
+    // rejects at runtime. A missing field fails mediation and routes to the fault sequence.
+    private static Expression genJsonPathExpr(JsonPathExpression jsonPath) {
+        if (jsonPath.fields().isEmpty()) {
+            return field(CONTEXT_VAR, PAYLOAD_FIELD);
+        }
+        String access = jsonPath.fields().stream()
+                .map(ConversionUtils::convertToBalIdentifier)
+                .collect(Collectors.joining(".", ".", ""));
+        return new Check(new BallerinaExpression(CONTEXT_VAR + "." + PAYLOAD_FIELD + ".toJson()" + access));
     }
 
     private static Expression emitLiteral(Literal literal) {

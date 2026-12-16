@@ -17,6 +17,7 @@
  */
 package synapse.expression;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -28,7 +29,9 @@ import java.util.Objects;
  *       {@code $body} (the payload);</li>
  *   <li>{@link PropertyExpression} — a named value within a scope, e.g. {@code $ctx:prop1};</li>
  *   <li>{@link XPathExpression} — an XPath evaluated against a scope or a property within it, e.g.
- *       {@code $ctx:prop1//name} or the payload-rooted {@code //items}.</li>
+ *       {@code $ctx:prop1//name} or the payload-rooted {@code //items};</li>
+ *   <li>{@link JsonPathExpression} — a dotted {@code json-eval} path, e.g. {@code json-eval($.order.id)};</li>
+ *   <li>{@link UnsupportedCall} — a call with no Ballerina mapping, e.g. {@code fn:concat(...)}.</li>
  * </ul>
  *
  * <p>The XPath of an {@link XPathExpression} is kept verbatim: it is handed to the
@@ -60,8 +63,16 @@ public sealed interface SynapseExpression {
     record XPathExpression(String scope, String propertyName, String xpath) implements SynapseExpression {
     }
 
-    // A get-property(...) call with no Ballerina mapping, e.g. get-property('axis2', 'HTTP_SC') or an
-    // unrecognized property name.
+    // json-eval($.a.b) over the payload; empty fields means json-eval($).
+    record JsonPathExpression(List<String> fields) implements SynapseExpression {
+
+        public JsonPathExpression {
+            fields = List.copyOf(fields);
+        }
+    }
+
+    // A call with no Ballerina mapping: an unresolvable get-property(...), an XPath function such as
+    // fn:concat(...), or a json-eval path that is not plain dotted fields.
     record UnsupportedCall(String raw) implements SynapseExpression {
 
         public UnsupportedCall {

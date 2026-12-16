@@ -168,6 +168,7 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
                 List.of(new SequenceMediator(inboundEndpoint.sequenceKey())), resourceContext);
         FaultSequenceConverter.wrap(resourceContext, context, inboundEndpoint.onErrorRef(), "onError",
                 "inbound endpoint", false);
+        resourceContext.seedMessageInfoFromRequest(REQUEST_PARAM);
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         Resource resource = new Resource(ANY_METHOD, ANY_PATH, parameters,
@@ -267,6 +268,7 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
                 "inbound endpoint", false);
         reportUnsupportedRespondIfNeeded(inboundEndpoint,
                 respondedInMainSequence || resourceContext.isResponded(), context);
+        reportEmptyLogToAddressIfNeeded(inboundEndpoint, resourceContext);
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         List<Parameter> parameters = List.of(
@@ -335,6 +337,7 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
                 "inbound endpoint", false);
         reportUnsupportedRespondIfNeeded(inboundEndpoint,
                 respondedInMainSequence || resourceContext.isResponded(), context);
+        reportEmptyLogToAddressIfNeeded(inboundEndpoint, resourceContext);
 
         context.addImports(ConversionContext.MAIN_BAL_FILE, resourceContext.importStatements());
         List<Parameter> parameters = List.of(
@@ -464,9 +467,28 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
     // this inbound endpoint's protocol was known - RespondConverter had no chance to report a <respond/>
     // there, so this surfaces that residual risk instead, even though the shared code can't be fixed here.
     //
+    // MI logs a jms/file message's To from its transport; with no HTTP request path, messageInfo(ctx) logs it
+    // empty. The ctx declaration at index 0 stays first, so the TODO sits just above the mediation.
+    private static void reportEmptyLogToAddressIfNeeded(InboundEndpoint inboundEndpoint,
+                                                        ResourceContext resourceContext) {
+        if (!resourceContext.logsToAddress()) {
+            return;
+        }
+        String detail = "Inbound endpoint '" + inboundEndpoint.name() + "' (protocol=\""
+                + inboundEndpoint.protocol() + "\") reaches a <log> that logs the message's To address, "
+                + "directly or via a called sequence; this protocol has no HTTP request path for it, so it is "
+                + "logged empty. Manual conversion required for full parity.";
+        resourceContext.statements().add(1, new Statement.Comment("TODO: " + detail + "\nOriginal Synapse:\n"
+                + "<inboundEndpoint name=\"" + inboundEndpoint.name() + "\" protocol=\"" + inboundEndpoint.protocol()
+                + "\" sequence=\"" + inboundEndpoint.sequenceKey() + "\">"));
+        resourceContext.shared().reportUnsupported(new UnsupportedEntry("Partially supported log level", "log",
+                resourceContext.shared().currentFile(), detail, inboundEndpoint.rawXml()));
+    }
+
     // responded is captured by the caller rather than read off resourceContext directly, since
     // FaultSequenceConverter.wrapInFaultHandler resets isResponded() to false before converting fault
     // mediators; reading it only after wrap() returns would miss a respond from the main sequence.
+
     private static void reportUnsupportedRespondIfNeeded(InboundEndpoint inboundEndpoint, boolean responded,
                                                           ConversionContext context) {
         if (!responded) {

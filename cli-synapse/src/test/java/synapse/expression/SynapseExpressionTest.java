@@ -86,6 +86,12 @@ public class SynapseExpressionTest {
                         "check xmldata:transform(check convertToXml(ctx.headers[\"Host\"]), `//x`, string)", true },
                 { "$axis2:HTTP_SC//x",
                         "check xmldata:transform(check convertToXml(ctx.axis2[\"HTTP_SC\"]), `//x`, string)", true },
+                // JsonPathExpression: json-eval over the payload, whole or by dotted fields.
+                { "json-eval($)", "ctx.payload", false },
+                { "json-eval($.getQuote.request.symbol)",
+                        "check ctx.payload.toJson().getQuote.request.symbol", false },
+                { "json-eval( $.order.type )", "check ctx.payload.toJson().'order.'type", false },
+                { "json-eval($.first-name)", "check ctx.payload.toJson().first\\-name", false },
         };
     }
 
@@ -151,6 +157,15 @@ public class SynapseExpressionTest {
         return new Object[][] {
                 { "$query:q" }, // scope with no ctx target
                 { "get-property('axis2', 'HTTP_SC')" }, // two-argument explicit-scope form is unsupported
+                // XPath function calls must not degrade to a literal of their own source text.
+                { "fn:concat('Stock price - ',get-property('stock_price'))" },
+                { "concat('a', 'b')" },
+                { "string-length($ctx:name)" },
+                // json-eval paths beyond plain dotted fields.
+                { "json-eval($.items[0].name)" },
+                { "json-eval($..name)" },
+                { "json-eval($.a..b)" },
+                { "json-eval(getQuote.request.symbol)" },
         };
     }
 

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse"
+     name="LogMediatorApi"
+     context="/logmediator">
+    <resource methods="GET" uri-template="/custom">
+        <inSequence>
+            <property name="user" value="alice" scope="default"/>
+            <log level="custom" category="DEBUG" separator=" | ">
+                <property name="event" value="login"/>
+                <property name="user" expression="get-property('user')"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/categories">
+        <inSequence>
+            <log level="custom" category="INFO">
+                <property name="event" value="info-event"/>
+            </log>
+            <log level="custom" category="TRACE">
+                <property name="event" value="trace-event"/>
+            </log>
+            <log level="custom" category="DEBUG">
+                <property name="event" value="debug-event"/>
+            </log>
+            <log level="custom" category="WARN">
+                <property name="event" value="warn-event"/>
+            </log>
+            <log level="custom" category="ERROR">
+                <property name="event" value="error-event"/>
+            </log>
+            <log level="custom" category="FATAL">
+                <property name="event" value="fatal-event"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/full">
+        <inSequence>
+            <payloadFactory media-type="json">
+                <format>{"ping":"pong"}</format>
+            </payloadFactory>
+            <log level="full">
+                <property name="event" value="full-log"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/invalid">
+        <inSequence>
+            <log level="verbose" category="SEVERE">
+                <property name="event" value="bad-attrs"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/emptySeparator">
+        <inSequence>
+            <log level="custom" separator="">
+                <property name="a" value="1"/>
+                <property name="b" value="2"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/unrecognizedChild">
+        <inSequence>
+            <log level="custom">
+                <property name="event" value="weird"/>
+                <foo>not a real log child</foo>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/headers">
+        <inSequence>
+            <log level="headers">
+                <property name="event" value="headers-log"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/omElement">
+        <inSequence>
+            <log level="custom">
+                <property name="body"><foo>bar</foo></property>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/escaping">
+        <inSequence>
+            <log level="custom" separator=" $ ` ">
+                <property name="quoted" value="say &quot;hi&quot; \n ${x}"/>
+                <property name="padded" value="  spaced  "/>
+                <property name="xml"><code>a`b ${y}</code></property>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/expressions">
+        <inSequence>
+            <payloadFactory media-type="json">
+                <format>{"getQuote":{"request":{"symbol":"WSO2"}}}</format>
+            </payloadFactory>
+            <log level="custom">
+                <property name="symbol" expression="json-eval($.getQuote.request.symbol)"/>
+                <property name="whole" expression="json-eval($)"/>
+                <property name="text" expression="fn:concat('Stock price - ',get-property('stock_price'))"/>
+                <property name="first" expression="json-eval($.items[0].name)"/>
+                <property name="unknown" expression="get-property('notSet')"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/viaSequence">
+        <inSequence>
+            <sequence key="LogSequence"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/fullPost">
+        <inSequence>
+            <log level="full" separator=" | ">
+                <property name="event" value="full-log"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/template">
+        <inSequence>
+            <log category="WARN" logMessageID="true" logFullPayload="true">
+                <message>Order ${payload.id}</message>
+                <property name="blank" expression=" "/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/queryNamedRequest?request={request}">
+        <inSequence>
+            <log>
+                <property name="event" value="query-named-request"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/pathNamedRequest/{request}">
+        <inSequence>
+            <log>
+                <property name="event" value="path-named-request"/>
+            </log>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>
