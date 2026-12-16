@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter4" context="/filter4">
+    <resource methods="POST" uri-template="/unsupported">
+        <inSequence>
+            <filter xpath="${payload.age > 18}">
+                <then>
+                    <property name="X-Adult" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter xpath="json-eval($.active)">
+                <property name="X-Active" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="$trp:X-Count &gt; 5">
+                <property name="X-Many" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="  ">
+                <property name="X-Blank" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="$trp:A|$trp:B = 'x'">
+                <property name="X-Union" scope="transport" value="yes"/>
+            </filter>
+            <filter source="$trp:X-Type" regex="a`b">
+                <property name="X-Backtick" scope="transport" value="yes"/>
+            </filter>
+            <filter source="$trp:X-Type" regex="a${b}">
+                <property name="X-Interpolation" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="$trp:X-Go = 'yes'">
+                <then sequence="filter4Seq">
+                    <property name="X-Dropped" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter source="$trp:X-Type">
+                <property name="X-Missing-Regex" scope="transport" value="yes"/>
+            </filter>
+            <filter source="$trp:X-Type" regex="gold">
+                <property name="X-Ignored" scope="transport" value="yes"/>
+                <then>
+                    <property name="X-Then" scope="transport" value="yes"/>
+                </then>
+            </filter>
+            <filter source="$trp:X-Type" regex="gold">
+                <property name="X-Direct" scope="transport" value="yes"/>
+                <else>
+                    <property name="X-Else" scope="transport" value="yes"/>
+                </else>
+            </filter>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

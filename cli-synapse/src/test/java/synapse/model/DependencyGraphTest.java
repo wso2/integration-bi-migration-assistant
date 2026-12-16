@@ -131,6 +131,26 @@ public class DependencyGraphTest {
     }
 
     @Test
+    public void filterBranchSequencesBecomeDependencies() {
+        DependencyGraph graph = build(GRAPH.resolve("filter-sequence-ref"));
+        assertEquals(ids(graph.nodes().get(nodeById(graph, "API:FilterRef"))),
+                Set.of("SEQUENCE:thenSeq", "SEQUENCE:elseSeq"));
+        List<String> sorted = sortedIds(graph);
+        assertEquals(sorted.get(sorted.size() - 1), "API:FilterRef");
+        assertTrue(graph.unresolvedNodes().isEmpty());
+    }
+
+    @Test
+    public void switchBranchSequencesBecomeDependencies() {
+        DependencyGraph graph = build(GRAPH.resolve("switch-sequence-ref"));
+        assertEquals(ids(graph.nodes().get(nodeById(graph, "API:SwitchRef"))),
+                Set.of("SEQUENCE:caseSeq", "SEQUENCE:defaultSeq"));
+        List<String> sorted = sortedIds(graph);
+        assertEquals(sorted.get(sorted.size() - 1), "API:SwitchRef");
+        assertTrue(graph.unresolvedNodes().isEmpty());
+    }
+
+    @Test
     public void detectsTwoNodeCycle() {
         DependencyGraph graph = build(GRAPH.resolve("cyclic"));
         assertEquals(graph.cycles().size(), 1);

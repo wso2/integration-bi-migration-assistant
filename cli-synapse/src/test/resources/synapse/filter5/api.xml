@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter5" context="/filter5">
+    <resource methods="POST" uri-template="/operands">
+        <inSequence>
+            <property name="mode" scope="default" type="STRING" expression="//req/mode"/>
+            <property name="enabled" scope="default" type="BOOLEAN" value="false"/>
+            <sequence key="filterModeSeq"/>
+            <filter xpath="$ctx:enabled">
+                <property name="X-Enabled" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="boolean(//req/missing)">
+                <then>
+                    <property name="X-Missing" scope="transport" value="present"/>
+                </then>
+                <else>
+                    <property name="X-Missing" scope="transport" value="absent"/>
+                </else>
+            </filter>
+            <filter xpath="$axis2:HTTP_SC = '200' or boolean($body)">
+                <property name="X-Operands" scope="transport" value="yes"/>
+            </filter>
+            <filter source="//req/type" regex="gold">
+                <property name="X-Gold" scope="transport" value="yes"/>
+            </filter>
+            <filter xpath="$ctx:neverSet = 'x'">
+                <property name="X-Never" scope="transport" value="yes"/>
+            </filter>
+            <respond/>
+        </inSequence>
+        <faultSequence>
+            <filter source="$ctx:mode" regex="debug">
+                <property name="X-Debug" scope="transport" value="yes"/>
+            </filter>
+            <respond/>
+        </faultSequence>
+    </resource>
+</api>

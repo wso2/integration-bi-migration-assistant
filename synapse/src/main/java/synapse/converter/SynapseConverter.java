@@ -18,6 +18,7 @@
 
 package synapse.converter;
 
+import common.BallerinaModel.Expression.BooleanConstant;
 import common.BallerinaModel.Expression.MappingConstructor;
 import common.BallerinaModel.Expression.NilConstant;
 import common.BallerinaModel.Function;
@@ -361,7 +362,7 @@ public final class SynapseConverter {
         }
         context.addImports(ConversionContext.TYPES_BAL_FILE, List.of(new Import("ballerina", "http")));
         context.addRecord(new ModuleTypeDef(VARIABLES_TYPE, RecordTypeDesc.closedRecord(variableFields)));
-        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(List.of(
+        List<RecordField> contextFields = new ArrayList<>(List.of(
                 new RecordField(VARIABLES_FIELD, new BallerinaType(VARIABLES_TYPE)),
                 new RecordField(PAYLOAD_FIELD, BuiltinType.ANYDATA, new NilConstant()),
                 new RecordField(HEADERS_FIELD, new MapTypeDesc(BuiltinType.STRING),
@@ -369,7 +370,13 @@ public final class SynapseConverter {
                 new RecordField(AXIS2_FIELD, new MapTypeDesc(BuiltinType.ANYDATA),
                         new MappingConstructor(List.of())),
                 new RecordField(STATUS_CODE_FIELD, BuiltinType.INT, true),
-                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)))));
+                new RecordField(CALLER_FIELD, new BallerinaType(HTTP_CALLER), true)));
+        // Only when a sequence responds on some paths, so other output is unchanged.
+        if (context.respondedFlagUsed()) {
+            contextFields.add(new RecordField(ConversionContext.RESPONDED_FIELD, BuiltinType.BOOLEAN,
+                    new BooleanConstant(false)));
+        }
+        context.addRecord(new ModuleTypeDef(CONTEXT_TYPE, RecordTypeDesc.closedRecord(contextFields)));
     }
 
     private static void addRespondFunction(ConversionContext context) {

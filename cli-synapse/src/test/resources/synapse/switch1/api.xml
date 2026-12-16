@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Switch1" context="/switch1">
+    <resource methods="GET" uri-template="/tier">
+        <inSequence>
+            <switch source="$trp:X-Tier" description="constant and guarded clauses">
+                <case regex="gold">
+                    <property name="X-Branch" scope="transport" value="gold"/>
+                </case>
+                <case regex="silver|bronze">
+                    <property name="X-Branch" scope="transport" value="metal"/>
+                </case>
+                <case regex="(?i)vip">
+                    <property name="X-Branch" scope="transport" value="vip"/>
+                </case>
+                <case regex="eu-.*">
+                    <property name="X-Branch" scope="transport" value="europe"/>
+                </case>
+                <case regex="gold|platinum">
+                    <property name="X-Branch" scope="transport" value="platinum"/>
+                </case>
+                <default>
+                    <property name="X-Branch" scope="transport" value="other"/>
+                </default>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/nodefault">
+        <inSequence>
+            <property name="mode" scope="default" type="STRING" expression="$trp:X-Mode"/>
+            <switch source="$ctx:mode">
+                <case regex="fast">
+                    <property name="X-Branch" scope="transport" value="fast"/>
+                </case>
+                <case regex="slow">
+                    <property name="X-Branch" scope="transport" value="slow"/>
+                </case>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/unset">
+        <inSequence>
+            <switch source="$ctx:neverSet">
+                <case regex=".*">
+                    <property name="X-Branch" scope="transport" value="any"/>
+                </case>
+                <default>
+                    <property name="X-Branch" scope="transport" value="unset"/>
+                </default>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

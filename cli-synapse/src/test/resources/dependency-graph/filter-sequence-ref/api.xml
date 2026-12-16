@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="FilterRef" context="/filterRef">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <filter xpath="$trp:X-Go = 'yes'">
+                <then sequence="thenSeq"/>
+                <else>
+                    <sequence key="elseSeq"/>
+                </else>
+            </filter>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

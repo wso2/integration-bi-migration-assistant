@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="SwitchRef" context="/switchRef">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <switch source="$trp:X-Kind">
+                <case regex="a">
+                    <sequence key="caseSeq"/>
+                </case>
+                <default>
+                    <sequence key="defaultSeq"/>
+                </default>
+            </switch>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

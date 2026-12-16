@@ -1085,6 +1085,44 @@ public record BallerinaModel(DefaultPackage defaultPackage, List<Module> modules
             }
         }
 
+        record MatchStatement(Expression expression, List<MatchClause> clauses) implements Statement {
+
+            public MatchStatement {
+                assert expression != null && clauses != null : "match components must not be null";
+            }
+
+            @Override
+            public String toString() {
+                StringBuilder sb = new StringBuilder();
+                sb.append("match ").append(expression).append(" {\n");
+                for (MatchClause clause : clauses) {
+                    sb.append(clause).append("\n");
+                }
+                sb.append("}");
+                return sb.toString();
+            }
+        }
+
+        record MatchClause(List<String> patterns, Optional<Expression> guard, List<Statement> body) {
+
+            public MatchClause {
+                assert patterns != null && !patterns.isEmpty() && guard != null && body != null
+                        : "a match clause needs at least one pattern";
+            }
+
+            @Override
+            public String toString() {
+                StringBuilder sb = new StringBuilder(String.join("|", patterns));
+                guard.ifPresent(condition -> sb.append(" if ").append(condition));
+                sb.append(" => {\n");
+                for (Statement statement : body) {
+                    sb.append(statement).append("\n");
+                }
+                sb.append("}");
+                return sb.toString();
+            }
+        }
+
         record Comment(String comment) implements Statement {
 
             public Comment {

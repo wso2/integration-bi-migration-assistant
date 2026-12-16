@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Switch4" context="/switch4">
+    <resource methods="GET" uri-template="/expression">
+        <inSequence>
+            <switch source="${payload.request.symbol}">
+                <case regex="IBM">
+                    <property name="X-Branch" scope="transport" value="ibm"/>
+                </case>
+                <default>
+                    <property name="X-Branch" scope="transport" value="other"/>
+                </default>
+            </switch>
+            <switch source="json-eval($.request.symbol)">
+                <case regex="MSFT">
+                    <property name="X-Json" scope="transport" value="msft"/>
+                </case>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/cases">
+        <inSequence>
+            <switch source="$trp:X-Code">
+                <property name="X-Stray" scope="transport" value="never"/>
+                <case regex="\p{Lu}+">
+                    <property name="X-Branch" scope="transport" value="upper"/>
+                </case>
+                <case>
+                    <property name="X-Branch" scope="transport" value="no-regex"/>
+                </case>
+                <case regex="a`.*">
+                    <property name="X-Branch" scope="transport" value="backtick"/>
+                </case>
+                <case regex="\d+(?=px)">
+                    <property name="X-Branch" scope="transport" value="lookahead"/>
+                </case>
+                <case regex="">
+                    <property name="X-Branch" scope="transport" value="empty"/>
+                </case>
+                <case regex="">
+                    <property name="X-Branch" scope="transport" value="unreachable"/>
+                </case>
+                <default>
+                    <property name="X-Branch" scope="transport" value="first-default"/>
+                </default>
+                <default>
+                    <property name="X-Branch" scope="transport" value="second-default"/>
+                </default>
+            </switch>
+            <switch source="$trp:X-Ignored">
+                <default>
+                    <property name="X-Always" scope="transport" value="yes"/>
+                </default>
+            </switch>
+            <switch>
+                <default>
+                    <property name="X-No-Source" scope="transport" value="default"/>
+                </default>
+            </switch>
+            <switch>
+                <case regex="x">
+                    <property name="X-Missing" scope="transport" value="x"/>
+                </case>
+            </switch>
+            <payloadFactory media-type="json">
+                <format>{"ok":true}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

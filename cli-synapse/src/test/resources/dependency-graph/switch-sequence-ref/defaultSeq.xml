@@ -1,0 +1,3 @@
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="defaultSeq">
+    <property name="X-From" scope="transport" value="defaultSeq"/>
+</sequence>

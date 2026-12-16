@@ -1,0 +1,3 @@
+<sequence xmlns="http://ws.apache.org/ns/synapse" name="caseSeq">
+    <property name="X-From" scope="transport" value="caseSeq"/>
+</sequence>

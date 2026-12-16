@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="Filter3" context="/filter3">
+    <resource methods="GET" uri-template="/seq">
+        <inSequence>
+            <filter xpath="$trp:X-Go = 'yes'">
+                <then sequence="filterThenSeq"/>
+                <else sequence="missingSeq"/>
+            </filter>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/respondOne">
+        <inSequence>
+            <filter xpath="$trp:X-Stop = 'yes'">
+                <then>
+                    <payloadFactory media-type="json">
+                        <format>{"stopped":true}</format>
+                    </payloadFactory>
+                    <respond/>
+                </then>
+            </filter>
+            <payloadFactory media-type="json">
+                <format>{"stopped":false}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/respondBoth">
+        <inSequence>
+            <filter xpath="$trp:X-Stop = 'yes'">
+                <then>
+                    <payloadFactory media-type="json">
+                        <format>{"branch":"then"}</format>
+                    </payloadFactory>
+                    <respond/>
+                </then>
+                <else>
+                    <payloadFactory media-type="json">
+                        <format>{"branch":"else"}</format>
+                    </payloadFactory>
+                    <respond/>
+                </else>
+            </filter>
+            <property name="unreachable" scope="default" value="never"/>
+        </inSequence>
+    </resource>
+</api>

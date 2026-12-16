@@ -8,18 +8,11 @@ service /orders on httpListener {
         Context ctx = {variables: {}, caller: caller};
         do {
             check emitPayload(ctx, request);
-            // TODO: Unsupported Synapse mediator '<filter>' (from api.xml). Control-flow mediator not supported; the wrapper logic is not applied and nested mediators below need manual restructuring.
-            // Original Synapse:
-            // <filter regex="premium" source="$ctx:type" xmlns="http://ws.apache.org/ns/synapse">
-            //                 <then>
-            //                     <property name="tier" scope="default" value="premium"/>
-            //                 </then>
-            //                 <else>
-            //                     <property name="tier" scope="default" value="standard"/>
-            //                 </else>
-            //             </filter>
-            ctx.variables.tier = "premium";
-            ctx.variables.tier = "standard";
+            if re `premium`.isFullMatch(convertToString(ctx.headers["X-Type"])) {
+                ctx.variables.tier = "premium";
+            } else {
+                ctx.variables.tier = "standard";
+            }
             ctx.payload = {"ok": true};
             check respond(ctx);
         } on fail error err {
