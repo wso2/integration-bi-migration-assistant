@@ -29,12 +29,15 @@ This produces `cli-synapse/build/libs/synapse-migration-assistant-<version>.jar`
 Once the jar is built, run the migration tool with the following command:
 
 ```sh
-java -jar cli-synapse/build/libs/synapse-migration-assistant-<version>.jar <synapse-artifact-file> [-o|--out <output-directory>]
+java -jar cli-synapse/build/libs/synapse-migration-assistant-<version>.jar <synapse-artifact-file> [-o|--out <output-directory>] [--mi-version <version>]
 ```
 
 **Parameters:**
 - `<synapse-artifact-file>`: Path to the Synapse artifact file to be converted.
 - `-o`, `--out` `<output-directory>`: Optional. Directory to write the generated Ballerina package into.
+- `--mi-version` `<version>`: Optional. MI version the source project runs on, e.g. `4.2.0`. Without it, the version is
+  read from `project.runtime.version` in the nearest `pom.xml` at or above the source path that sets it, else `4.2.0` is
+  assumed. The version used is logged; no conversion depends on it yet.
 
 **Output:**
 - A Ballerina package (a `main.bal` and a `Ballerina.toml`) is generated. By default it is written to a directory named after the input file with a `_converted` suffix; if `-o`/`--out` is given, it is written to that directory instead.

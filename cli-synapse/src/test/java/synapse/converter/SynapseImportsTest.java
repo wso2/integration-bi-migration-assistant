@@ -44,7 +44,7 @@ public class SynapseImportsTest {
     private static Path convert(String project) throws IOException {
         Path output = Files.createTempDirectory("synapse-imports-test");
         SynapseConverter.migrateSynapse(IMPORTS.resolve(project).toString(), output.toString(),
-                false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"));
+                false, false, false, false, Optional.of("testOrg"), Optional.of("pkg"), Optional.empty());
         return output;
     }
 
