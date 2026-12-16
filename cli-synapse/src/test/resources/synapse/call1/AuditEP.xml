@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="AuditEP" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="POST" uri-template="http://localhost:9000/backend/audit/log"/>
+</endpoint>

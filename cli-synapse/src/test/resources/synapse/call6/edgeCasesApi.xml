@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/edge" name="EdgeCasesApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/missing">
+        <inSequence>
+            <call>
+                <endpoint key="MissingEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+        <faultSequence>
+            <property name="HTTP_SC" scope="axis2" value="503"/>
+            <call>
+                <endpoint key="AlertEP"/>
+            </call>
+            <payloadFactory media-type="json">
+                <format>{"fault":true}</format>
+            </payloadFactory>
+            <respond/>
+        </faultSequence>
+    </resource>
+    <resource methods="GET" uri-template="/search/{term}?size={size}">
+        <inSequence>
+            <call blocking="true">
+                <endpoint key="SearchEP"/>
+                <target type="property">searchResult</target>
+            </call>
+            <call>
+                <endpoint key="SearchEP"/>
+                <source type="property">undefinedProperty</source>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource uri-template="/alert">
+        <inSequence>
+            <call>
+                <endpoint key="AlertEP"/>
+                <source type="inline"><alert note="`${x}`">a`b ${y}</alert></source>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

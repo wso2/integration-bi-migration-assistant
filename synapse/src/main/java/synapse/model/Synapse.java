@@ -167,7 +167,7 @@ public record Synapse() {
         }
     }
 
-    // An unsupported top-level artifact (e.g. <proxy>, <endpoint>) captured verbatim so it can be
+    // An unsupported top-level artifact (e.g. <proxy>, a non-http <endpoint>) captured verbatim so it can be
     // surfaced in the migration report rather than silently dropped.
     public record UnsupportedArtifact(Kind kind, String tag, String name, String rawXml)
             implements SynapseNode {
@@ -203,6 +203,91 @@ public record Synapse() {
     public record KeyStoreConfig(String location, String type, String password, Optional<String> keyPassword) {
     }
 
+    // <endpoint name="..">
+    //   <http uri-template=".." method="..">   (later <address>, ...: one EndpointLeaf per type)
+    //     <timeout><duration>..</duration><responseAction>..</responseAction></timeout>?
+    //     <authentication><basicAuth>..</basicAuth> | <oauth>..</oauth></authentication>?
+    //   </http>
+    // </endpoint>
+    // -> a named endpoint. timeout and unsupportedParts are common to every leaf type; unsupportedParts holds every
+    // child or attribute that has no Ballerina mapping.
+    public record Endpoint(Kind kind, String name, EndpointLeaf leaf, Optional<EndpointTimeout> timeout,
+                           List<UnsupportedPart> unsupportedParts, String rawXml) implements SynapseNode {
+        public Endpoint(String name, EndpointLeaf leaf, Optional<EndpointTimeout> timeout,
+                        List<UnsupportedPart> unsupportedParts, String rawXml) {
+            this(Kind.ENDPOINT, name, leaf, timeout, unsupportedParts, rawXml);
+        }
+    }
+
+    public sealed interface EndpointLeaf {
+        // <http uri-template=".." method="..">. method and the uri-template part after the static base URL are
+        // applied per call.
+        record HttpLeaf(String uriTemplate, String method, Optional<EndpointAuth> auth) implements EndpointLeaf {
+        }
+    }
+
+    // <timeout><duration>30000</duration><responseAction>fault</responseAction></timeout>; either child may be
+    // absent, which leaves its value empty.
+    public record EndpointTimeout(String duration, String responseAction) {
+    }
+
+    public sealed interface EndpointAuth {
+        // <basicAuth><username>..</username><password>..</password></basicAuth>
+        record BasicAuth(String username, String password) implements EndpointAuth {
+        }
+
+        // <oauth><clientCredentials|passwordCredentials|authorizationCode>..</..></oauth>. username/password
+        // are only set for the password grant and refreshToken only for the authorization-code grant.
+        record OAuth(OAuthGrant grant, String tokenUrl, String clientId, String clientSecret, String username,
+                     String password, String refreshToken, String authMode, List<Param> requestParameters)
+                implements EndpointAuth {
+        }
+    }
+
+    public enum OAuthGrant {
+        CLIENT_CREDENTIALS,
+        PASSWORD_CREDENTIALS,
+        AUTHORIZATION_CODE
+    }
+
+    // <call blocking="true|false">
+    //   <endpoint key=".."/>?
+    //   <source type="body|property|inline|custom" contentType="..">..</source>?
+    //   <target type="body|property|variable">..</target>?
+    // </call>
+    // unsupportedParts: attributes with no Ballerina mapping.
+    public record Call(Kind kind, CallEndpoint endpoint, boolean blocking, Optional<CallSource> source,
+                       Optional<CallTarget> target, List<UnsupportedPart> unsupportedParts, String rawXml)
+            implements SynapseNode {
+        public Call(CallEndpoint endpoint, boolean blocking, Optional<CallSource> source, Optional<CallTarget> target,
+                    List<UnsupportedPart> unsupportedParts, String rawXml) {
+            this(Kind.CALL, endpoint, blocking, source, target, unsupportedParts, rawXml);
+        }
+    }
+
+    public sealed interface CallEndpoint {
+        // <endpoint key="name"/>
+        record KeyRef(String key) implements CallEndpoint {
+        }
+
+        // An inline endpoint, key-expression or no endpoint; description is used in the report.
+        record NotConvertible(String description) implements CallEndpoint {
+        }
+    }
+
+    // value: property name, XPath (custom) or inline content; xmlContent marks inline XML.
+    public record CallSource(String type, String value, boolean xmlContent, String contentType) {
+    }
+
+    // value: property or variable name; empty for a body target.
+    public record CallTarget(String type, String value) {
+    }
+
+    // A child element or attribute of an endpoint with no Ballerina mapping, kept verbatim for the report. tag is
+    // the element it belongs to (the owning element for an attribute); description names it in the report.
+    public record UnsupportedPart(String tag, String description, String rawXml) {
+    }
+
     public interface SynapseNode {
         Kind kind();
     }
@@ -220,6 +305,8 @@ public record Synapse() {
         CLASS_MEDIATOR,
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
-        INBOUND_ENDPOINT
+        INBOUND_ENDPOINT,
+        ENDPOINT,
+        CALL
     }
 }

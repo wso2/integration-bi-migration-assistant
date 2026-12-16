@@ -19,6 +19,7 @@ package synapse.model;
 
 import org.jetbrains.annotations.NotNull;
 import synapse.model.Synapse.Api;
+import synapse.model.Synapse.Endpoint;
 import synapse.model.Synapse.InboundEndpoint;
 import synapse.model.Synapse.Kind;
 import synapse.model.Synapse.Sequence;
@@ -94,6 +95,8 @@ public class DependencyGraph {
             case InboundEndpoint inboundEndpoint -> Optional.of(new ArtifactNode(
                     inboundEndpoint.kind() + ":" + inboundEndpoint.name(), inboundEndpoint.name(),
                     inboundEndpoint.kind(), file));
+            case Endpoint endpoint -> Optional.of(new ArtifactNode(
+                    endpoint.kind() + ":" + endpoint.name(), endpoint.name(), endpoint.kind(), file));
             default -> Optional.empty();
         };
     }

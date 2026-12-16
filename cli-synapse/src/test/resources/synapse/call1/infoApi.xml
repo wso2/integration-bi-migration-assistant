@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/info" name="InfoApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <call>
+                <endpoint key="InfoEP"/>
+            </call>
+            <call blocking="true" description="audit the response">
+                <endpoint key="AuditEP"/>
+            </call>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

@@ -207,4 +207,32 @@ public class DependencyGraphTest {
         assertTrue(graph.cycles().isEmpty());
         assertTrue(graph.unresolvedNodes().isEmpty());
     }
+
+    @Test
+    public void httpEndpointIsLeaf() {
+        DependencyGraph graph = build(GRAPH.resolve("http-endpoint"));
+        assertEquals(ids(graph.nodes().keySet()), Set.of("ENDPOINT:BackendEP", "SEQUENCE:foo"));
+        ArtifactNode endpoint = nodeById(graph, "ENDPOINT:BackendEP");
+        assertEquals(endpoint.kind(), Kind.ENDPOINT);
+        assertEquals(endpoint.name(), "BackendEP");
+        assertTrue(graph.nodes().get(endpoint).isEmpty());
+        assertTrue(graph.cycles().isEmpty());
+        assertTrue(graph.unresolvedNodes().isEmpty());
+        assertEquals(graph.unsupportedArtifacts().stream().map(DependencyGraph.UnsupportedArtifactEntry::name)
+                .toList(), List.of("AddressEP"));
+    }
+
+    // An endpoint key that matches no endpoint node (an unsupported kind, or none at all) is left to the converter.
+    @Test
+    public void callEndpointIsDependencyOfCaller() {
+        DependencyGraph graph = build(GRAPH.resolve("call-endpoint"));
+        assertEquals(ids(graph.nodes().keySet()),
+                Set.of("API:OrdersApi", "SEQUENCE:auditSequence", "ENDPOINT:OrdersEP"));
+        assertEquals(ids(graph.nodes().get(nodeById(graph, "API:OrdersApi"))), Set.of("ENDPOINT:OrdersEP"));
+        assertEquals(ids(graph.nodes().get(nodeById(graph, "SEQUENCE:auditSequence"))), Set.of("ENDPOINT:OrdersEP"));
+        List<String> sorted = sortedIds(graph);
+        assertTrue(sorted.indexOf("ENDPOINT:OrdersEP") < sorted.indexOf("API:OrdersApi"));
+        assertTrue(sorted.indexOf("ENDPOINT:OrdersEP") < sorted.indexOf("SEQUENCE:auditSequence"));
+        assertTrue(graph.unresolvedNodes().isEmpty());
+    }
 }

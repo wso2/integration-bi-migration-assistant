@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endpoint name="Orders" xmlns="http://ws.apache.org/ns/synapse">
+    <http method="post" uri-template="http://localhost:9002/orders">
+        <authentication>
+            <basicAuth>
+                <username>$SYSTEM:ORDERS_USER</username>
+                <password>${configs.orders.password}</password>
+            </basicAuth>
+        </authentication>
+    </http>
+</endpoint>

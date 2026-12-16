@@ -19,9 +19,11 @@ package synapse.converter;
 
 import common.BallerinaModel.Import;
 import common.BallerinaModel.Statement;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * State local to a single Synapse scope being converted (a resource body within
@@ -42,7 +44,11 @@ public abstract class ScopeContext {
     private boolean contextParam;
     private boolean contextInitialized;
     private boolean responded;
+    private boolean terminated;
     private boolean supportsReply = true;
+    private String requestMethod = "";
+    private Set<String> pathParams = Set.of();
+    private Set<String> queryParams = Set.of();
 
     protected ScopeContext(ConversionContext shared) {
         assert shared != null : "shared ConversionContext must not be null";
@@ -150,6 +156,15 @@ public abstract class ScopeContext {
         this.responded = responded;
     }
 
+    /** Marks a trailing unconditional fail; anything after it would be unreachable. */
+    public void setTerminated(boolean terminated) {
+        this.terminated = terminated;
+    }
+
+    public boolean isTerminated() {
+        return terminated;
+    }
+
     /**
      * Whether this scope has a reply transport to respond on. {@code true} for an HTTP resource, whose
      * {@code ctx.caller} is an {@code http:Caller}; {@code false} for a protocol with no reply transport
@@ -163,5 +178,29 @@ public abstract class ScopeContext {
 
     public void setSupportsReply(boolean supportsReply) {
         this.supportsReply = supportsReply;
+    }
+
+    /** The resource's single method, upper-case; empty for a sequence or a multi-method resource. */
+    @NotNull
+    public String requestMethod() {
+        return requestMethod;
+    }
+
+    /** Resource parameters, which Synapse exposes as uri.var.* and query.param.*. */
+    public void setRequestShape(String requestMethod, Set<String> pathParams, Set<String> queryParams) {
+        assert requestMethod != null && pathParams != null && queryParams != null : "request shape must be non-null";
+        this.requestMethod = requestMethod;
+        this.pathParams = Set.copyOf(pathParams);
+        this.queryParams = Set.copyOf(queryParams);
+    }
+
+    @NotNull
+    public Set<String> pathParams() {
+        return pathParams;
+    }
+
+    @NotNull
+    public Set<String> queryParams() {
+        return queryParams;
     }
 }
