@@ -3,6 +3,8 @@ import ballerina/http;
 public type Variables record {|
     string greeting?;
     anydata backendResponse?;
+    anydata blockingResponse?;
+    anydata inlineResponse?;
 |};
 
 public type Context record {|

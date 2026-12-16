@@ -38,6 +38,22 @@ function callEndpoint(Context ctx, http:Client httpClient, string method, string
     return response.getBinaryPayload();
 }
 
+function withRestUrlPostfix(string path, string postfix) returns string {
+    if postfix == "" {
+        return path;
+    }
+    if path.endsWith("/") && postfix.startsWith("/") {
+        return path + postfix.substring(1);
+    }
+    if path.endsWith("/") && postfix.startsWith("?") {
+        return path.substring(0, path.length() - 1) + postfix;
+    }
+    if !path.endsWith("/") && !postfix.startsWith("/") && !postfix.startsWith("?") {
+        return path + "/" + postfix;
+    }
+    return path + postfix;
+}
+
 function respond(Context ctx) returns error? {
     http:Response response = new;
     response.setPayload(ctx.payload);

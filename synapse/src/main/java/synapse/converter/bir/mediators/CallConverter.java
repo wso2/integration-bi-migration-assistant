@@ -113,13 +113,27 @@ public class CallConverter implements BIRConverter<ScopeContext> {
         List<String> args = new ArrayList<>(List.of("ctx", client.get().clientVar(),
                 TypeConverter.stringLiteral(httpMethod(client.get(), key, call, context)).toString(),
                 withRestUrlPostfix(path.orElseThrow(), call, client.get(), context), payload.orElseThrow(),
-                String.valueOf(!call.blocking() && call.target().map(CallTarget::type).map(BODY::equals).orElse(true)),
+                String.valueOf(!call.blocking() && keepsResponseAsMessage(call)),
                 String.valueOf(call.blocking())));
         call.source().map(CallSource::contentType).filter(contentType -> !contentType.isEmpty())
                 .ifPresent(contentType -> args.add(TypeConverter.stringLiteral(contentType).toString()));
         context.shared().addConverterFunction(callEndpointFunction());
-        context.statements().add(new BallerinaStatement(assignee.orElseThrow() + " = check " + CALL_FUNCTION + "("
-                + String.join(", ", args) + ");"));
+        String result = "check " + CALL_FUNCTION + "(" + String.join(", ", args) + ")";
+        if (hasPropertyTarget(call) && keepsResponseAsMessage(call)) {
+            context.statements().add(new BallerinaStatement("ctx.payload = " + result + ";"));
+            context.statements().add(new BallerinaStatement(assignee.orElseThrow() + " = ctx.payload;"));
+            return;
+        }
+        context.statements().add(new BallerinaStatement(assignee.orElseThrow() + " = " + result + ";"));
+    }
+
+    // MI treats a body source as no source, so a property target doesn't restore the original message.
+    private static boolean keepsResponseAsMessage(Call call) {
+        return !hasPropertyTarget(call) || call.source().map(CallSource::type).map(BODY::equals).orElse(false);
+    }
+
+    private static boolean hasPropertyTarget(Call call) {
+        return call.target().map(CallTarget::type).map(PROPERTY::equals).orElse(false);
     }
 
     // MI appends REST_URL_POSTFIX unless a non-blocking call targets an HTTP endpoint with a method.

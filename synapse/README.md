@@ -177,6 +177,8 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
 - `<call>`: a fire-and-forget call (`OUT_ONLY` set to `true`) is converted as a regular request-response call.
 - `<call>` with a `property` target stores the response payload as `json`/`xml`/`string`/`byte[]` in an
   `anydata` field, not as MI's OM/JSON message, so later string conversions of it may differ (reported).
+  The original payload and headers are kept, except with `<source type="body"/>`: MI then leaves the response as
+  the message too.
 - An HTTP endpoint with no `<timeout>` uses the Ballerina client default (30 s) rather than MI's
   transport socket timeout; a `duration` with no `responseAction` (Synapse then drops the timed-out
   message without running the fault sequence) is reported and also keeps the client default.
