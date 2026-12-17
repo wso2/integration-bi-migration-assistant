@@ -27,14 +27,14 @@ service on file_config {
 
     remote function onCreate(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             check fileListnerFlow(ctx);
         }
     }
 
     remote function onModify(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        if regex:matches(event.name, ".*\.csv") {
+        if regex:matches(event.name, ".*\\.csv") {
             check fileListnerFlow(ctx);
         }
     }

@@ -75,6 +75,12 @@ public class HttpRequestTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testHttpRequestWithHeaderDefaultInUriParams() {
+        testMule4ToBal("http-request/http_request_with_header_default_in_uri_params.xml",
+                "http-request/http_request_with_header_default_in_uri_params.bal");
+    }
+
+    @Test
     public void testHttpRequestWithMultipleUriParams() {
         testMule4ToBal("http-request/http_request_with_multiple_uri_params.xml",
                 "http-request/http_request_with_multiple_uri_params.bal");
@@ -111,6 +117,12 @@ public class HttpRequestTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testHttpRequestPropertyPathWithUriParams() {
+        testMule4ToBal("http-request/http_request_property_path_with_uri_params.xml",
+                "http-request/http_request_property_path_with_uri_params.bal");
+    }
+
+    @Test
     public void testHttpRequestWithBasePathAndTimeouts() {
         testMule4ToBal("http-request/http_request_with_base_path_and_timeouts.xml",
                 "http-request/http_request_with_base_path_and_timeouts.bal");
@@ -141,9 +153,27 @@ public class HttpRequestTest extends AbstractBlockTest {
     }
 
     @Test
+    public void testHttpRequestWithStringFunctionHeaders() {
+        testMule4ToBal("http-request/http_request_with_string_function_headers.xml",
+                "http-request/http_request_with_string_function_headers.bal");
+    }
+
+    @Test
+    public void testHttpRequestWithUnsupportedFunctionHeaders() {
+        testMule4ToBal("http-request/http_request_with_unsupported_function_headers.xml",
+                "http-request/http_request_with_unsupported_function_headers.bal");
+    }
+
+    @Test
     public void testHttpRequestTimeoutNotANumber() {
         testMule4ToBal("http-request/http_request_timeout_not_a_number.xml",
                 "http-request/http_request_timeout_not_a_number.bal");
+    }
+
+    @Test
+    public void testHttpRequestWithTypeCoercionInHeaders() {
+        testMule4ToBal("http-request/http_request_with_type_coercion_in_headers.xml",
+                "http-request/http_request_with_type_coercion_in_headers.bal");
     }
 
     // TODO: due to some reason depends on the order, fix it
