@@ -19,10 +19,15 @@ package synapse.reader;
 
 import org.jetbrains.annotations.NotNull;
 import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import synapse.model.Synapse.Api;
 import synapse.model.Synapse.ClassMediator;
+import synapse.model.Synapse.Enrich;
+import synapse.model.Synapse.EnrichInline;
+import synapse.model.Synapse.EnrichSource;
+import synapse.model.Synapse.EnrichTarget;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
 import synapse.model.Synapse.InSequence;
@@ -42,7 +47,9 @@ import synapse.model.SynapseType;
 
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -67,6 +74,12 @@ public class SynapseModelGenerator {
     private static final String PROPERTY_TAG = "property";
     private static final String FORMAT_TAG = "format";
     private static final String CLASS_TAG = "class";
+    private static final String ENRICH_TAG = "enrich";
+    private static final String SOURCE_TAG = "source";
+    private static final String TARGET_TAG = "target";
+    private static final String ENVELOPE_TAG = "Envelope";
+    private static final String SOAP_HEADER_TAG = "Header";
+    private static final String SOAP_BODY_TAG = "Body";
     private static final String INBOUND_ENDPOINT_TAG = "inboundEndpoint";
     private static final String PARAMETERS_TAG = "parameters";
     private static final String PARAMETER_TAG = "parameter";
@@ -80,6 +93,8 @@ public class SynapseModelGenerator {
 
     private static final String DEFAULT_PROPERTY_SCOPE = "default";
     private static final String DEFAULT_PROPERTY_ACTION = "set";
+    private static final String DEFAULT_ENRICH_TYPE = "custom";
+    private static final String DEFAULT_ENRICH_ACTION = "replace";
 
     // Unsupported mediators whose children are themselves mediator sequences (control-flow wrappers),
     // so nested recognised mediators can still be converted. Other unsupported mediators (e.g. <log>,
@@ -289,6 +304,7 @@ public class SynapseModelGenerator {
                 yield new SequenceMediator(key);
             }
             case CLASS_TAG -> readClass(child);
+            case ENRICH_TAG -> readEnrich(child);
             // An unsupported mediator is captured verbatim as a to-do rather than dropped. For a
             // control-flow wrapper, its nested mediator sequences are still read so supported children
             // can be converted; all other mediators are opaque leaves.
@@ -360,6 +376,72 @@ public class SynapseModelGenerator {
             }
         }
         return new PayloadFactory(mediaType, format);
+    }
+
+    @NotNull
+    private static Enrich readEnrich(Element element) {
+        Element source = requiredChild(element, SOURCE_TAG);
+        Element target = requiredChild(element, TARGET_TAG);
+        String clone = source.getAttribute("clone");
+        return new Enrich(
+                new EnrichSource(attributeOrDefault(source, "type", DEFAULT_ENRICH_TYPE),
+                        clone.isEmpty() || Boolean.parseBoolean(clone), source.getAttribute("xpath").trim(),
+                        source.getAttribute("property"), source.getAttribute("key"), readEnrichInline(source),
+                        namespacesInScope(source)),
+                new EnrichTarget(attributeOrDefault(target, "type", DEFAULT_ENRICH_TYPE),
+                        attributeOrDefault(target, "action", DEFAULT_ENRICH_ACTION),
+                        target.getAttribute("xpath").trim(), target.getAttribute("property"),
+                        namespacesInScope(target)),
+                serializeElement(element));
+    }
+
+    @NotNull
+    private static Element requiredChild(Element element, String tag) {
+        return childElements(element).stream().filter(child -> tag.equals(child.getTagName())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Synapse " + element.getTagName() + " mediator must define a '" + tag + "' element."));
+    }
+
+    @NotNull
+    private static String attributeOrDefault(Element element, String attribute, String defaultValue) {
+        return element.hasAttribute(attribute) ? element.getAttribute(attribute) : defaultValue;
+    }
+
+    @NotNull
+    private static EnrichInline readEnrichInline(Element source) {
+        List<Element> children = childElements(source);
+        if (children.isEmpty()) {
+            String text = source.getTextContent();
+            return text.isBlank() ? new EnrichInline.None() : new EnrichInline.Text(text.trim());
+        }
+        Element content = children.getFirst();
+        if (!ENVELOPE_TAG.equals(content.getLocalName())) {
+            return new EnrichInline.Xml(serializeElement(content));
+        }
+        return new EnrichInline.Envelope(
+                firstSoapChild(content, SOAP_BODY_TAG).map(SynapseModelGenerator::serializeElement),
+                firstSoapChild(content, SOAP_HEADER_TAG).isPresent());
+    }
+
+    @NotNull
+    private static Optional<Element> firstSoapChild(Element envelope, String localName) {
+        return childElements(envelope).stream().filter(part -> localName.equals(part.getLocalName()))
+                .flatMap(part -> childElements(part).stream()).findFirst();
+    }
+
+    @NotNull
+    private static Map<String, String> namespacesInScope(Element element) {
+        Map<String, String> namespaces = new HashMap<>();
+        for (Node node = element; node instanceof Element current; node = node.getParentNode()) {
+            NamedNodeMap attributes = current.getAttributes();
+            for (int i = 0; i < attributes.getLength(); i++) {
+                Node attribute = attributes.item(i);
+                if ("xmlns".equals(attribute.getPrefix())) {
+                    namespaces.putIfAbsent(attribute.getLocalName(), attribute.getNodeValue());
+                }
+            }
+        }
+        return namespaces;
     }
 
     private static String serializeElement(Element element) {

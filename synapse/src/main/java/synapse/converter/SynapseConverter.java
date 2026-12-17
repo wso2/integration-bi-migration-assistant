@@ -96,6 +96,8 @@ public final class SynapseConverter {
     private static final String DEFAULT_PACKAGE = "synapse";
     private static final String CONTEXT_TYPE = "Context";
     private static final String VARIABLES_TYPE = "Variables";
+    private static final String ANYDATA_TYPE = "anydata";
+    private static final String JSON_TYPE = "json";
     private static final String VARIABLES_FIELD = "variables";
     private static final String PAYLOAD_FIELD = "payload";
     private static final String HEADERS_FIELD = "headers";
@@ -200,6 +202,7 @@ public final class SynapseConverter {
                 convertArtifact(artifactNode, context);
                 context.clearArtifactOutput();
             }
+            context.resolvePropertyReads();
             printReport(context);
             return;
         }
@@ -218,6 +221,7 @@ public final class SynapseConverter {
                 writeArtifacts(targetDir, context, writtenImports);
                 context.clearArtifactOutput();
             }
+            context.resolvePropertyReads();
             addContextRecord(context);
             context.converterFunctions().forEach(context::addFunction);
             context.classMediatorStubs().forEach(context::addFunction);
@@ -356,7 +360,7 @@ public final class SynapseConverter {
         for (Map.Entry<String, PropertyInfo> property : context.properties().entrySet()) {
             String scope = property.getValue().scope();
             if (DEFAULT_SCOPE.equals(scope) || SYNAPSE_SCOPE.equals(scope)) {
-                variableFields.add(new RecordField(property.getKey(), fieldType(property.getValue().types()), true));
+                variableFields.add(variableField(property.getKey(), property.getValue().types()));
             }
         }
         context.addImports(ConversionContext.TYPES_BAL_FILE, List.of(new Import("ballerina", "http")));
@@ -406,6 +410,18 @@ public final class SynapseConverter {
                                         + " else if contentType.startsWith(\"text/\") {"
                                         + " ctx.payload = check request.getTextPayload(); }"
                                         + " else { ctx.payload = check request.getBinaryPayload(); }"))));
+    }
+
+    // An optional field whose type includes nil cannot be read with '.', so such a field defaults to nil instead.
+    @NotNull
+    private static RecordField variableField(String name, Set<String> types) {
+        if (types.contains(ANYDATA_TYPE)) {
+            return new RecordField(name, BuiltinType.ANYDATA, new NilConstant());
+        }
+        if (types.contains(JSON_TYPE)) {
+            return new RecordField(name, fieldType(types), new NilConstant());
+        }
+        return new RecordField(name, fieldType(types), true);
     }
 
     @NotNull

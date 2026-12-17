@@ -18,6 +18,7 @@
 package synapse.model;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -157,6 +158,44 @@ public record Synapse() {
         }
     }
 
+    // <enrich>
+    //   <source type="custom|envelope|body|property|inline" clone="true|false" xpath=".." property=".." key="..">
+    //     inline JSON, text or XML
+    //   </source>
+    //   <target type="custom|envelope|body|property|key" action="replace|child|sibling|remove" xpath=".."
+    //           property=".."/>
+    // </enrich>
+    // -> copies (or moves) part of the message into another part of it, or into or out of a property.
+    public record Enrich(Kind kind, EnrichSource source, EnrichTarget target, String rawXml) implements SynapseNode {
+        public Enrich(EnrichSource source, EnrichTarget target, String rawXml) {
+            this(Kind.ENRICH, source, target, rawXml);
+        }
+    }
+
+    // namespaces holds the prefixes in scope on the element, which its xpath may use.
+    public record EnrichSource(String type, boolean cloned, String xpath, String property, String key,
+                               EnrichInline inline, Map<String, String> namespaces) {
+    }
+
+    public record EnrichTarget(String type, String action, String xpath, String property,
+                               Map<String, String> namespaces) {
+    }
+
+    public sealed interface EnrichInline {
+        record None() implements EnrichInline {
+        }
+
+        record Text(String text) implements EnrichInline {
+        }
+
+        record Xml(String xml) implements EnrichInline {
+        }
+
+        // bodyXml is the first child of the SOAP body, which is all the generated Context can hold.
+        record Envelope(Optional<String> bodyXml, boolean hasHeader) implements EnrichInline {
+        }
+    }
+
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently
     // dropped. rawXml is the serialized Synapse element; children holds any nested mediators recognised
     // inside a control-flow wrapper (e.g. a <filter>'s <then>/<else>) so they can still be converted.
@@ -218,6 +257,7 @@ public record Synapse() {
         PROPERTY,
         SEQUENCE_MEDIATOR,
         CLASS_MEDIATOR,
+        ENRICH,
         UNSUPPORTED_MEDIATOR,
         UNSUPPORTED_ARTIFACT,
         INBOUND_ENDPOINT

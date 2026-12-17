@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich4" name="Enrich4Api" xmlns="http://ws.apache.org/ns/synapse" xmlns:o="urn:orders">
+    <resource methods="POST" uri-template="/replace">
+        <inSequence>
+            <enrich>
+                <source type="inline"><city xmlns="">Kandy</city></source>
+                <target xpath="//person/city"/>
+            </enrich>
+            <enrich>
+                <source type="inline">Galle</source>
+                <target xpath="//person/home"/>
+            </enrich>
+            <enrich>
+                <source type="inline">42</source>
+                <target xpath="$body/people/person/age/text()"/>
+            </enrich>
+            <enrich>
+                <source type="inline">active</source>
+                <target xpath="//person/@state"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/add">
+        <inSequence>
+            <enrich>
+                <source type="inline"><tag xmlns="">new</tag></source>
+                <target xpath="//person/tags" action="child"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><person xmlns=""/></source>
+                <target xpath="//person" action="sibling"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><footer xmlns=""/></source>
+                <target action="child" type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/namespaces">
+        <inSequence>
+            <enrich>
+                <source xpath="//o:order/o:item" xmlns:o="urn:orders"/>
+                <target type="property" property="items"/>
+            </enrich>
+            <enrich>
+                <source clone="false" xpath="//o:order/o:note"/>
+                <target xpath="//o:notes" action="child"/>
+            </enrich>
+            <enrich>
+                <source xpath="//o:order"/>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/text">
+        <inSequence>
+            <enrich>
+                <source xpath="//person/name/text()"/>
+                <target type="property" property="name"/>
+            </enrich>
+            <enrich>
+                <source xpath="$body/*"/>
+                <target type="property" property="whole"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

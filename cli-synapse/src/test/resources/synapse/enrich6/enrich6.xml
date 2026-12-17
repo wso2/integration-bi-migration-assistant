@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich6" name="Enrich6Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/envelope">
+        <inSequence>
+            <enrich>
+                <source type="envelope" clone="false"/>
+                <target type="property" property="saved"/>
+            </enrich>
+            <enrich>
+                <source type="property" property="saved"/>
+                <target type="envelope"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/inlineEnvelope">
+        <inSequence>
+            <enrich>
+                <source type="inline">
+                    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><ping xmlns="urn:p">1</ping></soapenv:Body></soapenv:Envelope>
+                </source>
+                <target type="envelope"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

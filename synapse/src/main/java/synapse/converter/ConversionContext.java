@@ -71,6 +71,7 @@ public class ConversionContext {
     private final Map<String, SequenceMetadata> sequenceMetadata = new HashMap<>();
     private final Map<String, Set<Import>> importsByFile = new HashMap<>();
     private final Map<String, PropertyInfo> properties = new LinkedHashMap<>();
+    private final Map<String, UnsupportedEntry> propertyReads = new LinkedHashMap<>();
     private final Map<String, Function> converterFunctions = new LinkedHashMap<>();
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
@@ -240,6 +241,15 @@ public class ConversionContext {
         return generatedFunctionNames.contains(functionName);
     }
 
+    /**
+     * Whether a sequence anywhere in the project, or a class mediator stub, has the function name {@code name}.
+     */
+    public boolean isSequenceOrStubName(String name) {
+        boolean isSequence = dependencyGraph != null && dependencyGraph.sortedNodes().stream()
+                .anyMatch(node -> node.kind() == Synapse.Kind.SEQUENCE && node.name().equals(name));
+        return isSequence || classMediatorStubs.values().stream().anyMatch(stub -> stub.functionName().equals(name));
+    }
+
     @NotNull
     public Collection<Function> classMediatorStubs() {
         return classMediatorStubs.values();
@@ -278,6 +288,27 @@ public class ConversionContext {
         } else {
             existing.types().add(type);
         }
+    }
+
+    /**
+     * Records that generated code reads a property. Whether anything sets it is only known once every artifact is
+     * converted, so {@link #resolvePropertyReads()} decides then.
+     */
+    public void addPropertyRead(String name, UnsupportedEntry ifNeverSet) {
+        assert name != null && ifNeverSet != null : "name and ifNeverSet must not be null";
+        propertyReads.putIfAbsent(name, ifNeverSet);
+    }
+
+    /**
+     * Reports each property that is read but never set, and gives it a field so that the read compiles.
+     */
+    public void resolvePropertyReads() {
+        propertyReads.forEach((name, entry) -> {
+            if (!properties.containsKey(name)) {
+                addProperty(name, "anydata", "default");
+                reportUnsupported(entry);
+            }
+        });
     }
 
     @NotNull
