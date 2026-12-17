@@ -64,14 +64,14 @@ service /mule4 on config {
         // set payload
         json payload10 = toJsonPayload("{\"lone\": \"\\uD800\"}");
         ctx.payload = payload10;
-        jsonSubFlow(ctx);
+        check jsonSubFlow(ctx);
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);
         return <http:Response>ctx.attributes.response;
     }
 }
 
-public function jsonSubFlow(Context ctx) {
+public function jsonSubFlow(Context ctx) returns error? {
 
     // set payload
     json payload11 = toJsonPayload(ctx.payload);

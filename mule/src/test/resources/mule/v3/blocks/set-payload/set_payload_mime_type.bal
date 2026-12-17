@@ -61,14 +61,14 @@ service /mule3 on config {
         // set payload
         json payload10 = toJsonPayload("{\"lone\": \"\\uD800\"}");
         ctx.payload = payload10;
-        jsonSubFlow(ctx);
+        check jsonSubFlow(ctx);
 
         ctx.inboundProperties.response.setPayload(ctx.payload);
         return ctx.inboundProperties.response;
     }
 }
 
-public function jsonSubFlow(Context ctx) {
+public function jsonSubFlow(Context ctx) returns error? {
 
     // set payload
     json payload11 = toJsonPayload(ctx.payload);

@@ -15,7 +15,7 @@ public type Context record {|
 
 configurable string backend_orders_path = "/orders/{id}";
 
-public function demoFlow(Context ctx) {
+public function demoFlow(Context ctx) returns error? {
     ctx.vars.orderId = "1001";
 
     // http client request

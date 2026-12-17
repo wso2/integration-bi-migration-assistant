@@ -4,15 +4,15 @@ public type Context record {|
     anydata payload = ();
 |};
 
-public function demoFlow(Context ctx) {
+public function demoFlow(Context ctx) returns error? {
     do {
         log:printInfo("xxx: in flow");
     } on fail error e {
-        jsonErrorStrategy(ctx, e);
+        check jsonErrorStrategy(ctx, e);
     }
 }
 
-public function jsonErrorStrategy(Context ctx, error e) {
+public function jsonErrorStrategy(Context ctx, error e) returns error? {
 
     // set payload
     json payload0 = toJsonPayload(ctx.payload);

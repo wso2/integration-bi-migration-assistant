@@ -21,21 +21,21 @@ service on file_config {
     function init() returns error? {
     }
 
-    remote function onCreate(file:FileEvent event) {
+    remote function onCreate(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
         if regex:matches(event.name, "a..*\\.(htm|html|pdf)") {
-            documentListenerFlow(ctx);
+            check documentListenerFlow(ctx);
         }
     }
 
-    remote function onModify(file:FileEvent event) {
+    remote function onModify(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
         if regex:matches(event.name, "a..*\\.(htm|html|pdf)") {
-            documentListenerFlow(ctx);
+            check documentListenerFlow(ctx);
         }
     }
 }
 
-public function documentListenerFlow(Context ctx) {
+public function documentListenerFlow(Context ctx) returns error? {
     log:printInfo("document received");
 }

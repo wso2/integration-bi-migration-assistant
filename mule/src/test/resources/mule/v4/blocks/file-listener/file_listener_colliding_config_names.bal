@@ -25,14 +25,14 @@ service on file\-config {
     function init() returns error? {
     }
 
-    remote function onCreate(file:FileEvent event) {
+    remote function onCreate(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        inboundFlow(ctx);
+        check inboundFlow(ctx);
     }
 
-    remote function onModify(file:FileEvent event) {
+    remote function onModify(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        inboundFlow(ctx);
+        check inboundFlow(ctx);
     }
 }
 
@@ -40,21 +40,21 @@ service on file_config {
     function init() returns error? {
     }
 
-    remote function onCreate(file:FileEvent event) {
+    remote function onCreate(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        archiveFlow(ctx);
+        check archiveFlow(ctx);
     }
 
-    remote function onModify(file:FileEvent event) {
+    remote function onModify(file:FileEvent event) returns error? {
         Context ctx = {attributes: {}};
-        archiveFlow(ctx);
+        check archiveFlow(ctx);
     }
 }
 
-public function inboundFlow(Context ctx) {
+public function inboundFlow(Context ctx) returns error? {
     log:printInfo("inbound file");
 }
 
-public function archiveFlow(Context ctx) {
+public function archiveFlow(Context ctx) returns error? {
     log:printInfo("archived file");
 }
