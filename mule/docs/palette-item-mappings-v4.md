@@ -9342,6 +9342,107 @@ public function main() returns error? {
 
 ```
 
+- ### Scheduler With Property Placeholders
+
+**Input (scheduler_with_property_placeholders.xml):**
+```xml
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:scheduler="http://www.mulesoft.org/schema/mule/scheduler"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/scheduler http://www.mulesoft.org/schema/mule/scheduler/current/mule-scheduler.xsd">
+    <flow name="nightlyCleanup">
+        <scheduler doc:name="Scheduler">
+            <scheduling-strategy>
+                <fixed-frequency frequency="${cleanup.frequency}" timeUnit="MINUTES" startDelay="${cleanup.startDelay}"/>
+            </scheduling-strategy>
+        </scheduler>
+        <logger level="INFO" message="Cleaning up"/>
+    </flow>
+</mule>
+
+```
+**Output (scheduler_with_property_placeholders.bal):**
+```ballerina
+import ballerina/lang.runtime;
+import ballerina/log;
+import ballerina/task;
+
+public type Context record {|
+    anydata payload = ();
+|};
+
+configurable string cleanup_startDelay = ?;
+configurable string cleanup_frequency = ?;
+
+class Job {
+    *task:Job;
+
+    public function execute() {
+        log:printInfo("Cleaning up");
+    }
+}
+
+public function main() returns error? {
+    runtime:sleep((check decimal:fromString(cleanup_startDelay)) * 60d);
+    task:JobId id = check task:scheduleJobRecurByFrequency(new Job(), (check decimal:fromString(cleanup_frequency)) * 60d);
+}
+
+```
+
+- ### Scheduler With Unsupported Values
+
+**Input (scheduler_with_unsupported_values.xml):**
+```xml
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:scheduler="http://www.mulesoft.org/schema/mule/scheduler"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/scheduler http://www.mulesoft.org/schema/mule/scheduler/current/mule-scheduler.xsd">
+    <flow name="unsupportedScheduler">
+        <scheduler doc:name="Scheduler">
+            <scheduling-strategy>
+                <fixed-frequency frequency="${cleanup.base}${cleanup.suffix}" timeUnit="${cleanup.unit}" startDelay="#[p('cleanup.delay')]"/>
+            </scheduling-strategy>
+        </scheduler>
+        <logger level="INFO" message="Cleaning up"/>
+    </flow>
+</mule>
+
+```
+**Output (scheduler_with_unsupported_values.bal):**
+```ballerina
+import ballerina/lang.runtime;
+import ballerina/log;
+import ballerina/task;
+
+public type Context record {|
+    anydata payload = ();
+|};
+
+class Job {
+    *task:Job;
+
+    public function execute() {
+        log:printInfo("Cleaning up");
+    }
+}
+
+public function main() returns error? {
+    // TODO: unsupported timeUnit '${cleanup.unit}', assuming SECONDS
+
+    // TODO: unsupported scheduler startDelay '#[p('cleanup.delay')]', using 0.0 seconds
+    runtime:sleep(0.0);
+    // TODO: unsupported scheduler frequency '${cleanup.base}${cleanup.suffix}', using 60.0 seconds
+    task:JobId id = check task:scheduleJobRecurByFrequency(new Job(), 60.0);
+}
+
+```
+
 ## Set Payload
 
 - ### Basic Set Payload
