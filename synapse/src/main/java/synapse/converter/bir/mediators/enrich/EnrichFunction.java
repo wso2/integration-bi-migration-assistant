@@ -61,13 +61,18 @@ enum EnrichFunction {
                     }""",
             "return matches;"),
 
-    READ_JSON("readJson", List.of("anydata payload", "(string|int)[] path"), "json|error", false, List.of(MATCH_JSON),
-            "json[] matches = check matchJson(payload.toJson(), path);",
+    COPY_JSON("copyJson", List.of("anydata payload"), "json|error", false, List.of(),
+            "if payload is xml { return error(\"The enrich JSON path needs a JSON payload\"); }",
+            "return payload.toJson();"),
+
+    READ_JSON("readJson", List.of("anydata payload", "(string|int)[] path"), "json|error", false,
+            List.of(COPY_JSON, MATCH_JSON),
+            "json[] matches = check matchJson(check copyJson(payload), path);",
             "return path.indexOf(\"*\") is int ? matches : matches[0];"),
 
     SET_JSON("setJson", List.of("anydata payload", "(string|int)[] path", "anydata value"), "json|error", false,
-            List.of(MATCH_JSON),
-            "json root = payload.toJson();",
+            List.of(COPY_JSON, MATCH_JSON),
+            "json root = check copyJson(payload);",
             "string|int last = path[path.length() - 1];",
             "boolean updated = false;",
             """
@@ -85,8 +90,8 @@ enum EnrichFunction {
 
     ADD_JSON_CHILD("addJsonChild", List.of("anydata payload", "(string|int)[] path", "anydata value"), "json|error",
             true,
-            List.of(MATCH_JSON),
-            "json root = payload.toJson();",
+            List.of(COPY_JSON, MATCH_JSON),
+            "json root = check copyJson(payload);",
             "json target = (check matchJson(root, path))[0];",
             "json child = value.toJson();",
             """
@@ -101,11 +106,9 @@ enum EnrichFunction {
                     }""",
             "return root;"),
 
-    // MI leaves an XML payload as it is.
     REMOVE_JSON("removeJson", List.of("anydata payload", "(string|int)[] path"), "anydata|error", false,
-            List.of(MATCH_JSON),
-            "if payload is xml { return payload; }",
-            "json root = payload.toJson();",
+            List.of(COPY_JSON, MATCH_JSON),
+            "json root = check copyJson(payload);",
             "string|int last = path[path.length() - 1];",
             "boolean removed = false;",
             """
@@ -132,9 +135,9 @@ enum EnrichFunction {
 
     RENAME_JSON_KEY("renameJsonKey", List.of("anydata payload", "(string|int)[] path", "string key",
             "anydata newKey"), "json|error",
-            false, List.of(MATCH_JSON),
+            false, List.of(COPY_JSON, MATCH_JSON),
             "if newKey !is string|int|float|decimal|boolean { return error(\"The new key name must be a string\"); }",
-            "json root = payload.toJson();",
+            "json root = check copyJson(payload);",
             """
                     foreach json parent in check matchJson(root, path) {
                         if parent !is map<json> || !parent.hasKey(key) {
@@ -170,6 +173,7 @@ enum EnrichFunction {
     // MI reads the value as JSON again, and uses an empty string when the path has no result.
     INLINE_JSON_VALUE("inlineJsonValue", List.of("anydata payload", "(string|int)[] path"), "anydata|error", false,
             List.of(READ_JSON, PARSE_PROPERTY),
+            "if payload is xml { return error(\"An inline json-eval needs a JSON payload\"); }",
             "json|error value = readJson(payload, path);",
             "return value is error ? \"\" : value is () ? () : parseProperty(value);"),
 
@@ -306,15 +310,29 @@ enum EnrichFunction {
                     }""",
             "return root;"),
 
+    // MI removes the matched text node and appends the new element after the remaining children.
+    REPLACE_FIRST_TEXT("replaceFirstText", List.of("xml:Element element", "xml replacement"), "()", false, List.of(),
+            "xml children = xml:concat();",
+            "boolean removed = false;",
+            """
+                    foreach xml item in element.getChildren() {
+                        if item is xml:Text && !removed {
+                            removed = true;
+                        } else {
+                            children += item;
+                        }
+                    }""",
+            "element.setChildren(children + replacement);"),
+
     SET_XML_TEXT("setXmlText", List.of("anydata payload", "string[] path", "anydata value"), "xml|error", false,
-            List.of(COPY_XML, MATCH_XML, IS_EMPTY_SOURCE, DIRECT_TEXT, SET_TEXT),
+            List.of(COPY_XML, MATCH_XML, IS_EMPTY_SOURCE, DIRECT_TEXT, SET_TEXT, REPLACE_FIRST_TEXT),
             "xml root = check copyXml(payload);",
             "if isEmptySource(value) { return root; }",
             """
                     foreach [xml:Element?, xml:Element] [_, element] in matchXml(root, path) {
                         if directText(element) != "" {
                             if value is xml {
-                                element.setChildren(value);
+                                replaceFirstText(element, value.get(0));
                             } else {
                                 setText(element, value.toString());
                             }
@@ -360,9 +378,10 @@ enum EnrichFunction {
             "xml root = check copyXml(payload);",
             """
                     foreach [xml:Element?, xml:Element] [parent, element] in matchXml(root, path) {
-                        if parent is xml:Element {
-                            replaceChild(parent, element, xml ``);
+                        if parent is () {
+                            return xml:concat();
                         }
+                        replaceChild(parent, element, xml ``);
                     }""",
             "return root;");
 
@@ -392,7 +411,11 @@ enum EnrichFunction {
 
     @NotNull
     private String nameIn(ConversionContext context) {
-        return context.isSequenceOrStubName(balName) ? balName + "Helper" : balName;
+        String name = balName;
+        while (context.isSequenceOrStubName(name)) {
+            name += "Helper";
+        }
+        return name;
     }
 
     void register(ConversionContext context) {

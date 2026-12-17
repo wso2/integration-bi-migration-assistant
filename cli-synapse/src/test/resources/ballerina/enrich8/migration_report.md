@@ -6,7 +6,7 @@
 
 ### `<enrich>` — enrich8.xml
 
-The property 'MESSAGE_FORMAT' is not set by any converted mediator, so the generated code reads it as empty.
+The property 'MESSAGE_FORMAT' is not set by any converted mediator, so it has no value in the generated code.
 
 ```xml
 <enrich xmlns="http://ws.apache.org/ns/synapse">

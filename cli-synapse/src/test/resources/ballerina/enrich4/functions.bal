@@ -92,6 +92,19 @@ function directText(xml:Element element) returns string {
     return text;
 }
 
+function replaceFirstText(xml:Element element, xml replacement) returns () {
+    xml children = xml:concat();
+    boolean removed = false;
+    foreach xml item in element.getChildren() {
+        if item is xml:Text && !removed {
+            removed = true;
+        } else {
+            children += item;
+        }
+    }
+    element.setChildren(children + replacement);
+}
+
 function setXmlText(anydata payload, string[] path, anydata value) returns xml|error {
     xml root = check copyXml(payload);
     if isEmptySource(value) {
@@ -100,7 +113,7 @@ function setXmlText(anydata payload, string[] path, anydata value) returns xml|e
     foreach [xml:Element?, xml:Element] [_, element] in matchXml(root, path) {
         if directText(element) != "" {
             if value is xml {
-                element.setChildren(value);
+                replaceFirstText(element, value.get(0));
             } else {
                 setText(element, value.toString());
             }
@@ -163,9 +176,10 @@ function selectXml(anydata payload, string[] path) returns xml|error {
 function removeXml(anydata payload, string[] path) returns xml|error {
     xml root = check copyXml(payload);
     foreach [xml:Element?, xml:Element] [parent, element] in matchXml(root, path) {
-        if parent is xml:Element {
-            replaceChild(parent, element, xml ``);
+        if parent is () {
+            return xml:concat();
         }
+        replaceChild(parent, element, xml ``);
     }
     return root;
 }

@@ -89,6 +89,7 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
         private final Set<EnrichFunction> functions = new LinkedHashSet<>();
         private final Set<String> readProperties = new LinkedHashSet<>();
         private final Set<String> writtenProperties = new LinkedHashSet<>();
+        private final Set<String> modifiedProperties = new LinkedHashSet<>();
 
         private Conversion(Enrich enrich, ConversionContext shared) {
             this.enrich = enrich;
@@ -100,12 +101,17 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
         private void applyTo(ScopeContext context) {
             functions.forEach(function -> function.register(shared));
             writtenProperties.forEach(name -> shared.addProperty(name, ANYDATA, DEFAULT_SCOPE));
-            readProperties.forEach(name -> shared.addPropertyRead(name, new UnsupportedEntry(
-                    "Property read by enrich but never set", "enrich", shared.currentFile(), "The property '" + name
-                            + "' is not set by any converted mediator, so the generated code reads it as empty.",
-                    enrich.rawXml())));
+            readProperties.forEach(name -> shared.addPropertyRead(name, neverSetEntry(name)));
+            modifiedProperties.forEach(name -> shared.addPropertyModification(name, neverSetEntry(name)));
             statements.forEach(statement ->
                     context.statements().add(new Statement.BallerinaStatement(statement)));
+        }
+
+        @NotNull
+        private UnsupportedEntry neverSetEntry(String name) {
+            return new UnsupportedEntry("Property read by enrich but never set", "enrich", shared.currentFile(),
+                    "The property '" + name + "' is not set by any converted mediator, so it has no value in the "
+                            + "generated code.", enrich.rawXml());
         }
 
         @NotNull
@@ -149,7 +155,8 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
                         + "'.");
             }
             boolean replaceOnly = to.equals("envelope") || to.equals("key");
-            boolean invalidRemove = action.equals("remove") && (!from.equals("custom") || to.equals("custom"));
+            boolean invalidRemove = action.equals("remove") && (!from.equals("custom")
+                    || !Set.of("body", "property").contains(to));
             if (invalidRemove || (replaceOnly && !action.equals("replace"))) {
                 throw unsupported("MI does not accept the '" + action + "' action with the source type '" + from
                         + "' and the target type '" + to + "'.");
@@ -172,7 +179,7 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
                 return;
             }
             String name = requiredProperty(target.property());
-            writtenProperties.add(ConversionUtils.convertToBalIdentifier(name));
+            modifiedProperties.add(ConversionUtils.convertToBalIdentifier(name));
             String field = propertyField(name);
             assign(field, removeAll(checked(EnrichFunction.PARSE_PROPERTY, field), paths));
         }
@@ -203,7 +210,9 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
                 assign(PAYLOAD, call(EnrichFunction.BODY_FROM_JSON, remainingJsonPayload(),
                         checked(EnrichFunction.READ_JSON, PAYLOAD, sourceJsonPath().toBallerina())));
             } else if (source.type().equals("inline")) {
-                assign(PAYLOAD, checked(EnrichFunction.BODY_FROM_PROPERTY, PAYLOAD, inlineText()));
+                Parsed json = inlineJson();
+                assign(PAYLOAD, checked(EnrichFunction.BODY_FROM_PROPERTY, PAYLOAD,
+                        json.kind() == InlineJson.Kind.DYNAMIC ? json.expression() : inlineText()));
             } else {
                 assign(PAYLOAD, checked(EnrichFunction.BODY_FROM_PROPERTY, PAYLOAD, propertyValue()));
             }
@@ -226,12 +235,15 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
         }
 
         private void convertPropertyTarget(String name) {
-            writtenProperties.add(ConversionUtils.convertToBalIdentifier(name));
+            (target.action().equals("child") ? modifiedProperties : writtenProperties)
+                    .add(ConversionUtils.convertToBalIdentifier(name));
             String field = propertyField(name);
+            String value = source.type().equals("property")
+                    ? checked(EnrichFunction.COPY_PROPERTY, PAYLOAD, propertyValue()) : propertyValue();
             switch (target.action()) {
-                case "replace" -> assign(field, source.type().equals("property")
-                        ? checked(EnrichFunction.COPY_PROPERTY, PAYLOAD, propertyValue()) : propertyValue());
-                case "child" -> assign(field, checked(EnrichFunction.ADD_PROPERTY_CHILD, field, propertyValue()));
+                case "replace" -> assign(field, value);
+                case "child" -> assign(field, checked(EnrichFunction.ADD_PROPERTY_CHILD, field,
+                        isJsonEvalSource() ? sourceAsJsonText() : value));
                 default -> throw unsupported("The '" + target.action()
                         + "' action is not supported for a property target.");
             }
@@ -240,6 +252,13 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
             } else if (isXmlMove() && target.action().equals("child")) {
                 assign(PAYLOAD, remainingXmlPayload());
             }
+        }
+
+        // As text, a JSON null stays distinct from a property that is not set.
+        @NotNull
+        private String sourceAsJsonText() {
+            return "(" + checked(EnrichFunction.READ_JSON, PAYLOAD, sourceJsonPath().toBallerina())
+                    + ").toJsonString()";
         }
 
         private void convertKeyTarget() {
@@ -472,7 +491,7 @@ public class EnrichConverter implements BIRConverter<ScopeContext> {
                 throw unsupported("This inline source cannot be used with a '" + target.type() + "' target.");
             }
             return InlineJson.parse(text, this::placeholder).orElseThrow(() -> unsupported(
-                    "The inline source is not strict JSON, or uses an expression that is not supported."));
+                    "The inline source is not strict JSON, or uses an expression or a number that is not supported."));
         }
 
         @NotNull

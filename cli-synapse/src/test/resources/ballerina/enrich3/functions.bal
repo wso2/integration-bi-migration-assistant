@@ -1,6 +1,13 @@
 import ballerina/http;
 import ballerina/log;
 
+function copyJson(anydata payload) returns json|error {
+    if payload is xml {
+        return error("The enrich JSON path needs a JSON payload");
+    }
+    return payload.toJson();
+}
+
 function matchJson(json root, (string|int)[] path) returns json[]|error {
     json[] matches = [root];
     boolean anyMatch = false;
@@ -28,10 +35,7 @@ function matchJson(json root, (string|int)[] path) returns json[]|error {
 }
 
 function removeJson(anydata payload, (string|int)[] path) returns anydata|error {
-    if payload is xml {
-        return payload;
-    }
-    json root = payload.toJson();
+    json root = check copyJson(payload);
     string|int last = path[path.length() - 1];
     boolean removed = false;
     foreach json parent in check matchJson(root, path.slice(0, path.length() - 1)) {
@@ -104,7 +108,7 @@ function renameJsonKey(anydata payload, (string|int)[] path, string key, anydata
     if newKey !is string|int|float|decimal|boolean {
         return error("The new key name must be a string");
     }
-    json root = payload.toJson();
+    json root = check copyJson(payload);
     foreach json parent in check matchJson(root, path) {
         if parent !is map<json> || !parent.hasKey(key) {
             return error(string `No JSON key '${key}' to rename`);
@@ -116,7 +120,7 @@ function renameJsonKey(anydata payload, (string|int)[] path, string key, anydata
 }
 
 function readJson(anydata payload, (string|int)[] path) returns json|error {
-    json[] matches = check matchJson(payload.toJson(), path);
+    json[] matches = check matchJson(check copyJson(payload), path);
     return path.indexOf("*") is int ? matches : matches[0];
 }
 

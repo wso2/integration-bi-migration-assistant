@@ -145,8 +145,12 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
   to the project-level default and is reported if unresolved.
 - `<enrich>`: the generated `Context` has no SOAP envelope, so an `envelope` source or target saves and restores
   only the payload, without SOAP headers.
-- `<enrich>`: MI converts between JSON and XML when an XPath is used on a JSON payload, or `json-eval` on an XML
-  one. The generated code fails the mediation instead, which runs the fault sequence.
+- `<enrich>`: MI converts the payload when an XPath is used on a JSON payload, or a `json-eval` inside inline JSON on
+  an XML one. The generated code fails the mediation instead, which runs the fault sequence. A `json-eval` source or
+  target path on an XML payload fails in both.
+- `<enrich>`: `remove` on a property works whatever the payload is. MI fails when the payload is XML.
+- `<enrich>`: a `text/plain` body saved in a property is lost when it is restored after the body became JSON. The
+  generated code cannot tell it from a plain string property, which MI does not put into a JSON body.
 - `<enrich>`: `child` on a property appends to its XML element. MI replaces the property instead when an earlier
   `<enrich>` set it, except through `xpath="$ctx:name"`.
 - `<enrich>`: `$trp:` reads `ctx.headers`, which does not hold the headers of the incoming request.
@@ -154,8 +158,9 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
   and leaves the body empty.
 - `<enrich>`: MI fails when inline JSON uses the same expression both with and without quotes. The generated code
   gives the intended value.
-- `<enrich>`: a property that no converted mediator sets, such as a built-in (`MESSAGE_FORMAT`) or `uri.var.*`, is read
-  as empty and listed in the report.
+- `<enrich>`: a property that no converted mediator sets, such as a built-in (`MESSAGE_FORMAT`) or `uri.var.*`, has no
+  value and is listed in the report. A placeholder in inline JSON reads it as empty; with a JSON payload, a direct
+  `property` source fails the mediation, as in MI.
 - `<enrich>`: a property it writes is an `anydata` field, so a `payloadFactory` string that embeds the property
   within other text does not compile until it is converted to a string.
 - The response payload is set with a generic setter rather than media-type-specific ones (e.g. JSON/text/XML setters).

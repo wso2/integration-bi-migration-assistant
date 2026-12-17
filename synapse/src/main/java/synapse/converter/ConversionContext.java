@@ -72,6 +72,7 @@ public class ConversionContext {
     private final Map<String, Set<Import>> importsByFile = new HashMap<>();
     private final Map<String, PropertyInfo> properties = new LinkedHashMap<>();
     private final Map<String, UnsupportedEntry> propertyReads = new LinkedHashMap<>();
+    private final Set<String> modifiedProperties = new LinkedHashSet<>();
     private final Map<String, Function> converterFunctions = new LinkedHashMap<>();
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
@@ -300,6 +301,15 @@ public class ConversionContext {
     }
 
     /**
+     * Records that generated code changes the existing value of a property. It counts as a read, and its field has to
+     * accept {@code anydata}.
+     */
+    public void addPropertyModification(String name, UnsupportedEntry ifNeverSet) {
+        addPropertyRead(name, ifNeverSet);
+        modifiedProperties.add(name);
+    }
+
+    /**
      * Reports each property that is read but never set, and gives it a field so that the read compiles.
      */
     public void resolvePropertyReads() {
@@ -309,6 +319,7 @@ public class ConversionContext {
                 reportUnsupported(entry);
             }
         });
+        modifiedProperties.forEach(name -> addProperty(name, "anydata", "default"));
     }
 
     @NotNull
@@ -329,6 +340,7 @@ public class ConversionContext {
     @NotNull
     public Set<String> availableDefaultScopeProperties() {
         Set<String> available = new LinkedHashSet<>(properties.keySet());
+        available.addAll(modifiedProperties);
         available.addAll(WELL_KNOWN_DEFAULT_SCOPE_PROPERTIES);
         return available;
     }

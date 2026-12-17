@@ -1,6 +1,13 @@
 import ballerina/http;
 import ballerina/log;
 
+function copyJson(anydata payload) returns json|error {
+    if payload is xml {
+        return error("The enrich JSON path needs a JSON payload");
+    }
+    return payload.toJson();
+}
+
 function matchJson(json root, (string|int)[] path) returns json[]|error {
     json[] matches = [root];
     boolean anyMatch = false;
@@ -28,7 +35,7 @@ function matchJson(json root, (string|int)[] path) returns json[]|error {
 }
 
 function setJson(anydata payload, (string|int)[] path, anydata value) returns json|error {
-    json root = payload.toJson();
+    json root = check copyJson(payload);
     string|int last = path[path.length() - 1];
     boolean updated = false;
     foreach json parent in check matchJson(root, path.slice(0, path.length() - 1)) {
@@ -47,7 +54,7 @@ function setJson(anydata payload, (string|int)[] path, anydata value) returns js
 }
 
 function addJsonChild(anydata payload, (string|int)[] path, anydata value) returns json|error {
-    json root = payload.toJson();
+    json root = check copyJson(payload);
     json target = (check matchJson(root, path))[0];
     json child = value.toJson();
     if target is json[] {
@@ -74,7 +81,7 @@ function parseProperty(anydata value) returns anydata|error {
 }
 
 function readJson(anydata payload, (string|int)[] path) returns json|error {
-    json[] matches = check matchJson(payload.toJson(), path);
+    json[] matches = check matchJson(check copyJson(payload), path);
     return path.indexOf("*") is int ? matches : matches[0];
 }
 
@@ -87,10 +94,7 @@ function jsonToProperty(anydata payload, anydata value) returns anydata {
 }
 
 function removeJson(anydata payload, (string|int)[] path) returns anydata|error {
-    if payload is xml {
-        return payload;
-    }
-    json root = payload.toJson();
+    json root = check copyJson(payload);
     string|int last = path[path.length() - 1];
     boolean removed = false;
     foreach json parent in check matchJson(root, path.slice(0, path.length() - 1)) {

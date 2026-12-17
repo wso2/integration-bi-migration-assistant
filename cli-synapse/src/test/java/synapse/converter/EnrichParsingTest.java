@@ -106,6 +106,8 @@ public class EnrichParsingTest {
         return new Object[][]{
                 {"{\"a\": [1, -2.5, true, null, {}], \"b\": []}", "{\"a\": [1, -2.5, true, null, {}], \"b\": []}"},
                 {"\"a\\/b \\u0041\\n\"", "\"a/b A\\n\""},
+                {"{\"x\": 1, \"y\": 2, \"\\u0078\": 3}", "{\"x\": 3, \"y\": 2}"},
+                {"[12345678901234567890, 1e400, 1e-400, 0e400]", "[12345678901234567890d, 1e400d, 1e-400d, 0e400]"},
                 {"DONE", "\"DONE\""},
                 {"two words", "\"two words\""},
                 {"{\"a\": {x}, \"b\": \"{x}\"}", "{\"a\": json(x), \"b\": text(x)}"},
@@ -121,7 +123,7 @@ public class EnrichParsingTest {
     @DataProvider
     public Object[][] invalidInlineJson() {
         return new Object[][]{{"{a: 1}"}, {"{'a': 1}"}, {"{\"a\": 1,}"}, {"[1 2]"}, {"{\"a\": {unknown}}"},
-                {"{\"a\": 01}"}, {"\"open"}};
+                {"{\"a\": 01}"}, {"\"open"}, {"\"\\u+041\""}, {"[1e7000]"}, {"1e7000"}, {"[1e99999999999]"}};
     }
 
     @Test(dataProvider = "invalidInlineJson")

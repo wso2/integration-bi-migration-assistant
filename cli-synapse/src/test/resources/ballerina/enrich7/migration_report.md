@@ -72,7 +72,7 @@ An inline source read from a local entry or registry key is not supported.
 
 ### `<enrich>` — enrich7.xml
 
-The inline source is not strict JSON, or uses an expression that is not supported.
+The inline source is not strict JSON, or uses an expression or a number that is not supported.
 
 ```xml
 <enrich xmlns="http://ws.apache.org/ns/synapse">
@@ -83,7 +83,7 @@ The inline source is not strict JSON, or uses an expression that is not supporte
 
 ### `<enrich>` — enrich7.xml
 
-The inline source is not strict JSON, or uses an expression that is not supported.
+The inline source is not strict JSON, or uses an expression or a number that is not supported.
 
 ```xml
 <enrich xmlns="http://ws.apache.org/ns/synapse">

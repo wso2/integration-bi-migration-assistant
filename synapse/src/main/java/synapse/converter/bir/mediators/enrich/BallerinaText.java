@@ -29,6 +29,7 @@ final class BallerinaText {
 
     @NotNull
     static String quote(String text) {
+        assert text != null : "text must not be null";
         StringBuilder literal = new StringBuilder("\"");
         for (char c : text.toCharArray()) {
             switch (c) {

@@ -62,14 +62,14 @@ service /enrich7 on httpListener {
             //                 <target type="body"/>
             //             </enrich>
 
-            // TODO: Unsupported Synapse enrich (from enrich7.xml). The inline source is not strict JSON, or uses an expression that is not supported.
+            // TODO: Unsupported Synapse enrich (from enrich7.xml). The inline source is not strict JSON, or uses an expression or a number that is not supported.
             // Original Synapse:
             // <enrich xmlns="http://ws.apache.org/ns/synapse">
             //                 <source type="inline">{unquoted: 1}</source>
             //                 <target type="body"/>
             //             </enrich>
 
-            // TODO: Unsupported Synapse enrich (from enrich7.xml). The inline source is not strict JSON, or uses an expression that is not supported.
+            // TODO: Unsupported Synapse enrich (from enrich7.xml). The inline source is not strict JSON, or uses an expression or a number that is not supported.
             // Original Synapse:
             // <enrich xmlns="http://ws.apache.org/ns/synapse">
             //                 <source type="inline">{"a": {//b}}</source>

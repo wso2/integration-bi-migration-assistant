@@ -19,7 +19,9 @@ package synapse.converter.bir.mediators.enrich;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.math.BigInteger;
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -35,7 +37,10 @@ public final class InlineJson {
     private static final Pattern EXPRESSION = Pattern.compile("\\{([^\\s\",<>}\\]]+)}");
     private static final Pattern NUMBER = Pattern.compile("-?(0|[1-9]\\d*)(\\.\\d+)?([eE][+-]?\\d+)?");
     private static final Pattern UNQUOTED_STRING = Pattern.compile("[^\\s/\\\\;#={}\\[\\]:,]+");
+    private static final Pattern HEX_DIGITS = Pattern.compile("[0-9a-fA-F]+");
     private static final int UNICODE_ESCAPE_LENGTH = 4;
+    private static final int MAX_DECIMAL_EXPONENT = 6144;
+    private static final int MIN_DECIMAL_EXPONENT = -6143;
 
     private final String text;
     private final Function<String, Optional<Placeholder>> resolver;
@@ -84,7 +89,7 @@ public final class InlineJson {
             // Not strict JSON; a bare word such as DONE is still usable as text.
         }
         boolean looksStructured = trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("\"");
-        if (looksStructured || containsExpression(trimmed)) {
+        if (looksStructured || containsExpression(trimmed) || NUMBER.matcher(trimmed).matches()) {
             return Optional.empty();
         }
         Kind kind = UNQUOTED_STRING.matcher(trimmed).matches() ? Kind.STRING : Kind.PLAIN_TEXT;
@@ -118,14 +123,14 @@ public final class InlineJson {
 
     @NotNull
     private String readObject() {
-        StringBuilder object = new StringBuilder("{");
+        // Gson keeps the last value of a repeated key, which a Ballerina mapping rejects.
+        Map<String, String> fields = new LinkedHashMap<>();
         expect('{');
         skipWhitespace();
         boolean first = true;
         while (peek() != '}') {
             if (!first) {
                 expect(',');
-                object.append(", ");
                 skipWhitespace();
             }
             first = false;
@@ -135,11 +140,11 @@ public final class InlineJson {
             }
             skipWhitespace();
             expect(':');
-            object.append(key.expression()).append(": ").append(readValue().expression());
+            fields.put(key.text(), key.expression() + ": " + readValue().expression());
             skipWhitespace();
         }
         expect('}');
-        return object.append('}').toString();
+        return "{" + String.join(", ", fields.values()) + "}";
     }
 
     @NotNull
@@ -217,13 +222,12 @@ public final class InlineJson {
         if (end > text.length()) {
             throw new InvalidJsonException();
         }
-        try {
-            char c = (char) Integer.parseInt(text.substring(position, end), 16);
-            position = end;
-            return c;
-        } catch (NumberFormatException e) {
+        String digits = text.substring(position, end);
+        if (!HEX_DIGITS.matcher(digits).matches()) {
             throw new InvalidJsonException();
         }
+        position = end;
+        return (char) Integer.parseInt(digits, 16);
     }
 
     @NotNull
@@ -240,8 +244,29 @@ public final class InlineJson {
         }
         position = number.end();
         boolean isInteger = number.group(2) == null && number.group(3) == null;
-        boolean exceedsInt = isInteger && new BigInteger(number.group()).bitLength() >= Long.SIZE;
-        return exceedsInt ? number.group() + "d" : number.group();
+        return numericLiteral(number.group(), isInteger);
+    }
+
+    // Ballerina rejects an int or float literal outside its range, but a decimal literal holds far more.
+    @NotNull
+    private static String numericLiteral(String number, boolean isInteger) {
+        BigDecimal value;
+        try {
+            value = new BigDecimal(number);
+        } catch (NumberFormatException e) {
+            throw new InvalidJsonException();
+        }
+        double asFloat = value.doubleValue();
+        boolean fits = isInteger ? value.toBigInteger().bitLength() < Long.SIZE
+                : !Double.isInfinite(asFloat) && (asFloat != 0 || value.signum() == 0);
+        if (fits) {
+            return number;
+        }
+        long exponent = (long) value.precision() - value.scale() - 1;
+        if (exponent > MAX_DECIMAL_EXPONENT || exponent < MIN_DECIMAL_EXPONENT) {
+            throw new InvalidJsonException();
+        }
+        return number + "d";
     }
 
     @NotNull
