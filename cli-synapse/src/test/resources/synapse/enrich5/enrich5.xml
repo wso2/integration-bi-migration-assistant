@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich5" name="Enrich5Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/template">
+        <inSequence>
+            <property name="vendor" type="STRING" value="WSO2"/>
+            <property name="amount" type="INTEGER" value="3"/>
+            <enrich>
+                <source type="inline">{"vendor": {$ctx:vendor}, "amount": {get-property('amount')}, "text": "{$ctx:amount}", "label": "v-{$ctx:vendor}", "id": {json-eval($.order.id)}, "auth": "{$trp:X-Key}"}</source>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/expressions">
+        <inSequence>
+            <property name="saved" type="STRING" expression="$trp:X-Saved"/>
+            <enrich>
+                <source xpath="$ctx:saved"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source xpath="get-property('saved')"/>
+                <target type="property" property="copy"/>
+            </enrich>
+            <enrich>
+                <source xpath="$trp:X-Key"/>
+                <target type="property" property="key"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/propertyXml">
+        <inSequence>
+            <enrich>
+                <source type="inline"><Cars xmlns=""/></source>
+                <target type="property" property="Cars"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><Car xmlns="">Lamborghini</Car></source>
+                <target action="child" xpath="$ctx:Cars"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><Bus xmlns=""/></source>
+                <target xpath="get-property('Bus')"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

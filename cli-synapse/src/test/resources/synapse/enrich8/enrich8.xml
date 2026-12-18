@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://ws.apache.org/ns/synapse">
+    <!-- Shares its name with a generated helper function. -->
+    <sequence name="removeJson">
+        <enrich>
+            <source xpath="json-eval($.a,$.b)"/>
+            <target action="remove" type="body"/>
+        </enrich>
+    </sequence>
+    <api name="EnrichMoveAPI" context="/enrich8">
+        <resource methods="POST" uri-template="/moveKey">
+            <inSequence>
+                <enrich>
+                    <source xpath="json-eval($.newKey)" clone="false"/>
+                    <target action="replace" type="key" xpath="json-eval($.old)"/>
+                </enrich>
+                <sequence key="removeJson"/>
+                <respond/>
+            </inSequence>
+        </resource>
+        <resource methods="POST" uri-template="/moveXml">
+            <inSequence>
+                <enrich>
+                    <source xpath="//a/b" clone="false"/>
+                    <target action="child" type="body"/>
+                </enrich>
+                <respond/>
+            </inSequence>
+        </resource>
+        <resource methods="POST" uri-template="/neverSet">
+            <inSequence>
+                <enrich>
+                    <source type="inline">{"format": "{get-property('MESSAGE_FORMAT')}", "big": 12345678901234567890}</source>
+                    <target type="body"/>
+                </enrich>
+                <respond/>
+            </inSequence>
+        </resource>
+    </api>
+</definitions>

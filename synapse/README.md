@@ -61,6 +61,7 @@ The migration tool currently supports the following Synapse elements:
 | `<payloadFactory>` | response payload |
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
+| `<enrich>` (`body`, `property`, `inline`, `custom` and `envelope` sources; `body`, `property`, `custom`, `key` and `envelope` targets; `replace`, `child`, `sibling` and `remove` actions) | assignment to `ctx.payload` or a local variable, through generated helpers such as `setJson`, `addXmlChild` or `removeJson` |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
 
 ## Unsupported constructs (TODOs)
@@ -84,6 +85,11 @@ translation is surfaced as a TODO so the generated package still builds around t
   is no reply transport on these protocols) becomes an inline `// TODO` comment and is recorded in the
   report, instead of being converted; the default/implicit fault handler for these protocols only logs
   the error rather than also responding.
+- **`<enrich>` forms with no Ballerina equivalent** become inline `// TODO` comments and are recorded in the
+  report: `json-eval` paths other than fields, indexes and `[*]` (e.g. `..`, filters, negative indexes), XPath other
+  than element paths such as `//ns:a/b` or `$body/a`, with an optional last `@attribute` or `text()`, an inline
+  source read by `key`, expressions inside inline XML, inline JSON that is not strict JSON, most `sibling` actions,
+  the `variable` target, and the source/target combinations MI itself rejects.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
 
@@ -137,6 +143,26 @@ a case, drop `synapse/<Name>/<Name>.xml` and the expected `ballerina/<Name>` pac
 - `<outSequence>` (the out flow) is not yet migrated. `<faultSequence>` (the error flow) is now
   supported — an unresolved `key="…"` reference or a resource with no fault sequence at all falls back
   to the project-level default and is reported if unresolved.
+- `<enrich>`: the generated `Context` has no SOAP envelope, so an `envelope` source or target saves and restores
+  only the payload, without SOAP headers.
+- `<enrich>`: MI converts the payload when an XPath is used on a JSON payload, or a `json-eval` inside inline JSON on
+  an XML one. The generated code fails the mediation instead, which runs the fault sequence. A `json-eval` source or
+  target path on an XML payload fails in both.
+- `<enrich>`: `remove` on a property works whatever the payload is. MI fails when the payload is XML.
+- `<enrich>`: a `text/plain` body saved in a property is lost when it is restored after the body became JSON. The
+  generated code cannot tell it from a plain string property, which MI does not put into a JSON body.
+- `<enrich>`: `child` on a property appends to its XML element. MI replaces the property instead when an earlier
+  `<enrich>` set it, except through `xpath="$ctx:name"`.
+- `<enrich>`: `$trp:` reads `ctx.headers`, which does not hold the headers of the incoming request.
+- `<enrich>`: inline JSON with a `body` target sets the payload even when the request has no body. MI logs an error
+  and leaves the body empty.
+- `<enrich>`: MI fails when inline JSON uses the same expression both with and without quotes. The generated code
+  gives the intended value.
+- `<enrich>`: a property that no converted mediator sets, such as a built-in (`MESSAGE_FORMAT`) or `uri.var.*`, has no
+  value and is listed in the report. A placeholder in inline JSON reads it as empty; with a JSON payload, a direct
+  `property` source fails the mediation, as in MI.
+- `<enrich>`: a property it writes is an `anydata` field, so a `payloadFactory` string that embeds the property
+  within other text does not compile until it is converted to a string.
 - The response payload is set with a generic setter rather than media-type-specific ones (e.g. JSON/text/XML setters).
 - The shared HTTP listener every `<api>` service binds to is fixed (port `8080`) and is not derived
   from the source artifact. An `<inboundEndpoint>` is the exception: it gets its own dedicated

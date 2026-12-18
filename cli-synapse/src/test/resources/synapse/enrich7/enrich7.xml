@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich7" name="Enrich7Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/paths">
+        <inSequence>
+            <enrich>
+                <source xpath="json-eval($..name)"/>
+                <target type="property" property="a"/>
+            </enrich>
+            <enrich>
+                <source xpath="//a[1]/b"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source xpath="//x:a"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source xpath="//a/@id"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target action="child" xpath="json-eval($.a[*])"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/inline">
+        <inSequence>
+            <enrich>
+                <source type="inline" key="gov:config.json"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{unquoted: 1}</source>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": {//b}}</source>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><a xmlns="">{$ctx:b}</a></source>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target xpath="//a"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/combinations">
+        <inSequence>
+            <enrich>
+                <source type="body"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="envelope"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target action="remove" type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target action="sibling" type="body"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target action="sibling" xpath="json-eval($.b)"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"a": 1}</source>
+                <target type="variable" variable="v"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

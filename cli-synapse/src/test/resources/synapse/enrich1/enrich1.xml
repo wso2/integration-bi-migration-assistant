@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich1" name="Enrich1Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/restore">
+        <inSequence>
+            <enrich>
+                <source type="body" clone="true"/>
+                <target type="property" property="originalBody"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"replaced": true}</source>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="property" property="originalBody"/>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/inlineXml">
+        <inSequence>
+            <enrich>
+                <source type="inline"><status xmlns="">NEW</status></source>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/inlineText">
+        <inSequence>
+            <enrich>
+                <source type="inline">not a structure</source>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/propertyTypes">
+        <inSequence>
+            <property name="plain" type="STRING" value="abc"/>
+            <property name="asJson" type="JSON" value="{&quot;a&quot;: 1}"/>
+            <enrich>
+                <source type="property" property="asJson"/>
+                <target type="body"/>
+            </enrich>
+            <enrich>
+                <source type="property" property="plain"/>
+                <target type="property" property="copied"/>
+            </enrich>
+            <enrich>
+                <source type="inline">DONE</source>
+                <target type="property" property="status"/>
+            </enrich>
+            <enrich>
+                <source type="inline">42</source>
+                <target type="property" property="count"/>
+            </enrich>
+            <enrich>
+                <source type="inline"><note xmlns="">hi</note></source>
+                <target type="property" property="saved-note"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

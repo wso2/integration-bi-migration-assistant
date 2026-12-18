@@ -14,7 +14,7 @@ public type Variables record {|
     float floatFromAny?;
     boolean boolFromAny?;
     xml xmlFromAny?;
-    json jsonFromAny?;
+    json jsonFromAny = ();
     int unsupported?;
 |};
 

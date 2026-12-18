@@ -5,6 +5,7 @@
             <class name="synapse.converter.SynapseProjectConversionTest"/>
             <class name="synapse.converter.SynapseImportsTest"/>
             <class name="synapse.converter.PropertyScopeTest"/>
+            <class name="synapse.converter.EnrichParsingTest"/>
             <class name="synapse.expression.SynapseExpressionTest"/>
             <class name="synapse.model.TopologicalSorterTest"/>
             <class name="synapse.model.DependencyResolverTest"/>

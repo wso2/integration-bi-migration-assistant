@@ -24,6 +24,7 @@ import synapse.converter.bir.mediators.RespondConverter;
 import synapse.converter.bir.mediators.SequenceMediatorConverter;
 import synapse.converter.bir.mediators.UnsupportedConverter;
 import synapse.converter.bir.mediators.classmediator.ClassMediatorConverter;
+import synapse.converter.bir.mediators.enrich.EnrichConverter;
 import synapse.model.Synapse.Kind;
 import synapse.model.Synapse.SynapseNode;
 
@@ -44,6 +45,7 @@ public final class MediatorConverters {
             Kind.SEQUENCE_MEDIATOR, new SequenceMediatorConverter(),
             Kind.CLASS_MEDIATOR, new ClassMediatorConverter(),
             Kind.RESPOND, new RespondConverter(),
+            Kind.ENRICH, new EnrichConverter(),
             Kind.UNSUPPORTED_MEDIATOR, new UnsupportedConverter());
 
     private MediatorConverters() {
