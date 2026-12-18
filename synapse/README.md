@@ -61,6 +61,7 @@ The migration tool currently supports the following Synapse elements:
 | `<payloadFactory>` | response payload |
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
+| `<header>` (`scope="transport"`) | `ctx.headers["<name>"] = <value>` for a `value`/`expression`; `action="remove"` becomes a generated `removeHeader(ctx, "<name>")` that matches names case-insensitively, as MI does |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
 
 ## Unsupported constructs (TODOs)
@@ -86,6 +87,8 @@ translation is surfaced as a TODO so the generated package still builds around t
   the error rather than also responding.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
+- **SOAP headers**: a `<header>` in the default scope (a namespaced SOAP header block, a WS-Addressing header, or an
+  inline XML header) becomes an inline `// TODO` comment and is recorded in the report.
 
 Every unsupported case is also aggregated into a `migration_report.md` at the package root (source file
 + original Synapse code per entry). The report is written only when there is at least one unsupported
