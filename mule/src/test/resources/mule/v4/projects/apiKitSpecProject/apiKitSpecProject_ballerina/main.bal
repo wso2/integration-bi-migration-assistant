@@ -12,8 +12,8 @@ service http:InterceptableService / on http\-listener\-config {
     function init() returns error? {
     }
 
-    public function createInterceptors() returns [MuleResponseErrorInterceptor0, MuleResponseInterceptor0] {
-        return [new MuleResponseErrorInterceptor0(), new MuleResponseInterceptor0()];
+    public function createInterceptors() returns [MuleMediaTypeInterceptor0, MuleResponseErrorInterceptor0, MuleResponseInterceptor0] {
+        return [new MuleMediaTypeInterceptor0(), new MuleResponseErrorInterceptor0(), new MuleResponseInterceptor0()];
     }
 
     resource function default api/[string... path](http:Request request) returns http:Response|error {
@@ -125,6 +125,26 @@ service http:InterceptableService / on http\-listener\-config {
         // http response status code
         response.statusCode = check int:fromString((ctx.vars?.httpStatus ?: 200).toString());
         return response;
+    }
+}
+
+service class MuleMediaTypeInterceptor0 {
+    *http:RequestInterceptor;
+
+    resource function 'default [string... path](http:RequestContext requestContext, http:Request request) returns http:NextService|error? {
+        // APIkit answers UNSUPPORTED_MEDIA_TYPE when the Content-Type is none of the media types the API spec declares for the body of the operation
+        string[] mediaTypes = [];
+        if request.method == "POST" && matchesSpecPath(path, ["api", "orders"]) {
+            mediaTypes = ["application/json"];
+        } else if request.method == "PUT" && matchesSpecPath(path, ["api", "orders", "*"]) {
+            mediaTypes = ["application/json"];
+        } else if request.method == "POST" && matchesSpecPath(path, ["api", "orders", "*", "notes"]) {
+            mediaTypes = ["application/json"];
+        }
+        if mediaTypes.length() > 0 && !isSupportedMediaType(request, mediaTypes) {
+            return error APIKIT__UNSUPPORTED_MEDIA_TYPE("APIKIT:UNSUPPORTED_MEDIA_TYPE");
+        }
+        return requestContext.next();
     }
 }
 
