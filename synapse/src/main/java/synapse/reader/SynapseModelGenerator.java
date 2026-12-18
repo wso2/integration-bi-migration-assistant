@@ -25,6 +25,7 @@ import synapse.model.Synapse.Api;
 import synapse.model.Synapse.ClassMediator;
 import synapse.model.Synapse.FaultSequence;
 import synapse.model.Synapse.FaultSequenceRef;
+import synapse.model.Synapse.Header;
 import synapse.model.Synapse.InSequence;
 import synapse.model.Synapse.InboundEndpoint;
 import synapse.model.Synapse.KeyStoreConfig;
@@ -65,6 +66,9 @@ public class SynapseModelGenerator {
     private static final String PAYLOAD_FACTORY_TAG = "payloadFactory";
     private static final String RESPOND_TAG = "respond";
     private static final String PROPERTY_TAG = "property";
+    private static final String HEADER_TAG = "header";
+    private static final String TRANSPORT_SCOPE = "transport";
+    private static final String REMOVE_ACTION = "remove";
     private static final String FORMAT_TAG = "format";
     private static final String CLASS_TAG = "class";
     private static final String INBOUND_ENDPOINT_TAG = "inboundEndpoint";
@@ -281,6 +285,7 @@ public class SynapseModelGenerator {
             case PAYLOAD_FACTORY_TAG -> readPayloadFactory(child);
             case RESPOND_TAG -> new Respond();
             case PROPERTY_TAG -> readProperty(child);
+            case HEADER_TAG -> readHeader(child);
             case SEQUENCE_TAG -> {
                 String key = child.getAttribute("key");
                 if (key.isBlank()) {
@@ -316,6 +321,33 @@ public class SynapseModelGenerator {
             return true;
         }
         return SEQUENCE_TAG.equals(element.getTagName()) && element.getAttribute("key").isBlank();
+    }
+
+    // Rejects what HeaderMediatorFactory rejects at deploy time: a scope other than default/transport, no name
+    // attribute and no inline XML header, and a named set with neither a value nor an expression.
+    private static Header readHeader(Element element) {
+        String scope = element.getAttribute("scope");
+        if (scope.isEmpty()) {
+            scope = DEFAULT_PROPERTY_SCOPE;
+        }
+        if (!DEFAULT_PROPERTY_SCOPE.equals(scope) && !TRANSPORT_SCOPE.equals(scope)) {
+            throw new IllegalArgumentException("Synapse header mediator scope must be 'default' or 'transport', not '"
+                    + scope + "'.");
+        }
+        String name = element.getAttribute("name");
+        if (!element.hasAttribute("name") && childElements(element).isEmpty()) {
+            throw new IllegalArgumentException("Synapse header mediator must define a 'name' or an inline XML header.");
+        }
+        boolean remove = REMOVE_ACTION.equals(element.getAttribute("action"));
+        Optional<String> value = element.hasAttribute("value")
+                ? Optional.of(element.getAttribute("value")) : Optional.empty();
+        Optional<String> expression = value.isEmpty() && element.hasAttribute("expression")
+                ? Optional.of(element.getAttribute("expression")) : Optional.empty();
+        if (!remove && element.hasAttribute("name") && value.isEmpty() && expression.isEmpty()) {
+            throw new IllegalArgumentException("Synapse header mediator '" + name
+                    + "' must define a 'value' or an 'expression' to set.");
+        }
+        return new Header(name, scope, value, expression, remove, serializeElement(element));
     }
 
     @NotNull
