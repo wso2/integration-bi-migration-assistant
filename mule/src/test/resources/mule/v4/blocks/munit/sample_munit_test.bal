@@ -13,6 +13,7 @@ function afterSuiteCleanup() returns error? {
 
 @test:Config {}
 function testSimpleAssertEquals() returns error? {
+    Context ctx = {};
     // Test: Test with simple assert equals
     // Execution (Act)
     // set payload
@@ -24,6 +25,7 @@ function testSimpleAssertEquals() returns error? {
 
 @test:Config {}
 function testWithMock() returns error? {
+    Context ctx = {};
     // Test: Test with mock-when
     // Behavior (Setup)
     // TODO: MUNIT MOCK — MANUAL CONVERSION REQUIRED.
