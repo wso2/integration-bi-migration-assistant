@@ -45,6 +45,9 @@ service class MuleResponseErrorInterceptor0 {
     remote function interceptResponseError(http:RequestContext requestContext, http:Response interceptedResponse, error err) returns http:Response|error {
         Context ctx = {attributes: {response: interceptedResponse}};
         // on-error-propagate
+        log:printError("Message: " + err.message());
+        log:printError("Trace: " + err.stackTrace().toString());
+
         log:printError("Order lookup failed");
         fail error APP__FAILED("Order lookup failed");
     }

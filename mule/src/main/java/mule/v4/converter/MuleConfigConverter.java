@@ -1486,7 +1486,8 @@ public class MuleConfigConverter {
         List<Statement> stmts = new ArrayList<>();
         stmts.add(stmtFrom("\n// on-error-continue\n"));
 
-        if (onErrorContinue.logException().equals("true")) {
+        if (!"false".equalsIgnoreCase(onErrorContinue.logException())) {
+            ctx.addImport(new Import(Constants.ORG_BALLERINA, Constants.MODULE_LOG));
             stmts.add(stmtFrom("log:printError(\"Message: \" + %s.message());"
                     .formatted(Constants.ON_FAIL_ERROR_VAR_REF)));
             stmts.add(stmtFrom("log:printError(\"Trace: \" + %s.stackTrace().toString());"
@@ -1504,7 +1505,7 @@ public class MuleConfigConverter {
         List<Statement> stmts = new ArrayList<>();
         stmts.add(stmtFrom("\n// on-error-propagate\n"));
 
-        if (onErrorPropagate.logException().equals("true")) {
+        if (!"false".equalsIgnoreCase(onErrorPropagate.logException())) {
             ctx.addImport(new Import(Constants.ORG_BALLERINA, Constants.MODULE_LOG));
             stmts.add(stmtFrom("log:printError(\"Message: \" + %s.message());"
                     .formatted(Constants.ON_FAIL_ERROR_VAR_REF)));
