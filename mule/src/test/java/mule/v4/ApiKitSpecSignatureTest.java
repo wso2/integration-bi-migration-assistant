@@ -86,6 +86,33 @@ public class ApiKitSpecSignatureTest {
                 """);
     }
 
+    @Test
+    public void testChecksMediaType() {
+        assertContains("returns [MuleMediaTypeInterceptor0, MuleResponseErrorInterceptor0, "
+                + "MuleResponseInterceptor0]");
+        assertContains("""
+                    resource function 'default [string... path](http:RequestContext requestContext, \
+                http:Request request) returns http:NextService|error? {
+                """);
+        assertContains("""
+                        if request.method == "POST" && matchesSpecPath(path, ["api", "orders"]) {
+                            mediaTypes = ["application/json"];
+                        } else if request.method == "PUT" && matchesSpecPath(path, ["api", "orders", "*"]) {
+                """);
+        assertContains("""
+                        if mediaTypes.length() > 0 && !isSupportedMediaType(request, mediaTypes) {
+                            return error APIKIT__UNSUPPORTED_MEDIA_TYPE("APIKIT:UNSUPPORTED_MEDIA_TYPE");
+                        }
+                        return requestContext.next();
+                """);
+    }
+
+    @Test
+    public void testSkipsBodilessOperations() {
+        Assert.assertFalse(mainBal.contains("request.method == \"GET\""), mainBal);
+        Assert.assertFalse(mainBal.contains("request.method == \"DELETE\""), mainBal);
+    }
+
     private void assertContains(String expected) {
         Assert.assertTrue(mainBal.contains(expected), "Missing: " + expected + "\nin:\n" + mainBal);
     }
