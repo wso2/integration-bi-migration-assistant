@@ -95,6 +95,8 @@ public enum MuleXMLTag implements MuleXMLTagBase {
     HTTP_HEADERS("http:headers", 2),
     HTTP_URI_PARAMS("http:uri-params", 2),
     HTTP_QUERY_PARAMS("http:query-params", 2),
+    HTTP_RESPONSE_VALIDATOR("http:response-validator", 1),
+    HTTP_SUCCESS_STATUS_CODE_VALIDATOR("http:success-status-code-validator", 1),
 
     // VM connector
     VM_LISTENER("vm:listener", 5),
