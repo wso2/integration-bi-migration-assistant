@@ -22,6 +22,9 @@ import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
+import java.io.StringReader;
+
+import org.xml.sax.InputSource;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -72,6 +75,22 @@ public final class XmlUtils {
     public static Element parse(String uri) throws ParserConfigurationException, SAXException, IOException {
         DocumentBuilder builder = newSecureDocumentBuilderFactory().newDocumentBuilder();
         Document document = builder.parse(uri);
+        document.getDocumentElement().normalize();
+        return document.getDocumentElement();
+    }
+
+    /**
+     * Parses a project XML document that is already in memory.
+     *
+     * @param xml the document
+     * @return the document element
+     * @throws ParserConfigurationException if the parser cannot be configured
+     * @throws SAXException                 if the document is not well formed
+     * @throws IOException                  if the document cannot be read
+     */
+    public static Element parseString(String xml) throws ParserConfigurationException, SAXException, IOException {
+        DocumentBuilder builder = newSecureDocumentBuilderFactory().newDocumentBuilder();
+        Document document = builder.parse(new InputSource(new StringReader(xml)));
         document.getDocumentElement().normalize();
         return document.getDocumentElement();
     }
