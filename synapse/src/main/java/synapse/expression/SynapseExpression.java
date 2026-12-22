@@ -60,11 +60,11 @@ public sealed interface SynapseExpression {
     record XPathExpression(String scope, String propertyName, String xpath) implements SynapseExpression {
     }
 
-    // A get-property(...) call with no Ballerina mapping, e.g. get-property('axis2', 'HTTP_SC') or an
-    // unrecognized property name.
-    record UnsupportedCall(String raw) implements SynapseExpression {
+    // An expression with no Ballerina mapping, e.g. get-property('axis2', 'HTTP_SC'), concat('a', 'b'),
+    // json-eval($.id), ${payload.id} or the relative XPath order/id.
+    record UnsupportedExpression(String raw) implements SynapseExpression {
 
-        public UnsupportedCall {
+        public UnsupportedExpression {
             Objects.requireNonNull(raw, "raw");
         }
     }

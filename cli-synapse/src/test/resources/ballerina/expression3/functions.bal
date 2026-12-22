@@ -16,6 +16,16 @@ function convert(Context ctx) returns error? {
     ctx.variables.xmlFromAny = check convertToXml(ctx.variables.strVar);
     ctx.variables.jsonFromAny = check convertToJson(ctx.variables.strVar);
     // TODO: unsupported Synapse scope in expression: '$query:q'
+
+    // TODO: unrecognized Synapse expression: 'concat('a', 'b')'
+
+    // TODO: unrecognized Synapse expression: 'json-eval($.id)'
+
+    // TODO: unrecognized Synapse expression: '${payload.id}'
+
+    // TODO: unrecognized Synapse expression: 'order/status'
+
+    // TODO: unrecognized Synapse expression: 'true'
 }
 
 function stringToInt(string v) returns int|error {

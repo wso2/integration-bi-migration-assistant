@@ -21,7 +21,7 @@ import org.jetbrains.annotations.NotNull;
 import synapse.expression.SynapseExpression.Literal;
 import synapse.expression.SynapseExpression.PropertyExpression;
 import synapse.expression.SynapseExpression.ScopeExpression;
-import synapse.expression.SynapseExpression.UnsupportedCall;
+import synapse.expression.SynapseExpression.UnsupportedExpression;
 import synapse.expression.SynapseExpression.XPathExpression;
 
 import java.util.Set;
@@ -47,10 +47,13 @@ public final class SynapseExpressionParser {
 
     private static final Pattern INT_PATTERN = Pattern.compile("[+-]?\\d+");
     private static final Pattern FLOAT_PATTERN = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+|\\d+)([eE][+-]?\\d+)?");
+    // XPath 1.0 has no exponent or leading '+', so 1e5 and +4 are not numbers in an expression.
+    private static final Pattern XPATH_NUMBER_PATTERN = Pattern.compile("-?(\\d+(\\.\\d*)?|\\.\\d+)");
+    // Anything else after $scope: (such as $ctx:a = 'x') is a larger XPath, not a property reference.
+    private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z_][\\w.-]*");
 
     // get-property('name'), the single-argument default-scope form. Anything else (unrecognized name,
-    // or the two-argument get-property('scope', 'name') form) becomes an UnsupportedCall instead of
-    // silently falling through to parseLiteral as a string.
+    // or the two-argument get-property('scope', 'name') form) becomes an UnsupportedExpression.
     private static final Pattern GET_PROPERTY_PATTERN =
             Pattern.compile("get-property\\(\\s*['\"]([^'\"]*)['\"]\\s*\\)");
 
@@ -62,7 +65,7 @@ public final class SynapseExpressionParser {
      *                            (via a {@code <property>} mediator, a class mediator, or seeded by the
      *                            converter itself, e.g. {@code ERROR_MESSAGE}) somewhere in the project
      *                            being converted, so a {@code get-property(...)} call referencing one
-     *                            resolves to {@code $ctx:name} rather than an {@link UnsupportedCall}.
+     *                            resolves to {@code $ctx:name} rather than an {@link UnsupportedExpression}.
      */
     @NotNull
     public static SynapseExpression parse(String raw, boolean isLiteral, Set<String> availableProperties) {
@@ -123,6 +126,10 @@ public final class SynapseExpressionParser {
             return parseGetProperty(expression, availableProperties);
         }
 
+        if (expression.startsWith("${")) {
+            return new UnsupportedExpression(expression);
+        }
+
         if (expression.charAt(0) == '$') {
             String withoutDollar = expression.substring(1);
             int pathStart = withoutDollar.indexOf(PATH_SEPARATOR);
@@ -133,6 +140,10 @@ public final class SynapseExpressionParser {
             String scope = separator >= 0 ? head.substring(0, separator) : head;
             String propertyName = separator >= 0 ? head.substring(separator + 1) : "";
     
+            if (!NAME_PATTERN.matcher(scope).matches()
+                    || (!propertyName.isEmpty() && !NAME_PATTERN.matcher(propertyName).matches())) {
+                return new UnsupportedExpression(expression);
+            }
             if (!xpath.isEmpty()) {
                 return new XPathExpression(scope, propertyName, xpath);
             }
@@ -142,25 +153,40 @@ public final class SynapseExpressionParser {
             if (scope.equals(BODY_SCOPE)) {
                 return new ScopeExpression(BODY_SCOPE);
             }
-            return new Literal(Literal.Kind.STRING, expression);
+            return new UnsupportedExpression(expression);
         }
 
-        if (expression.startsWith("json-eval")) {
-            // TODO: Handle JSON path
-        }
+        return parseExpressionLiteral(expression);
+    }
 
-        return parseLiteral(expression);
+    // In an expression an unquoted word, including true, is an XPath path, so only XPath string and
+    // number literals are literals.
+    @NotNull
+    private static SynapseExpression parseExpressionLiteral(String expression) {
+        if (isXPathString(expression)) {
+            return new Literal(Literal.Kind.STRING, expression.substring(1, expression.length() - 1));
+        }
+        if (XPATH_NUMBER_PATTERN.matcher(expression).matches()) {
+            return parseLiteral(expression);
+        }
+        return new UnsupportedExpression(expression);
+    }
+
+    // 'a' = 'b' starts and ends with a quote but is a comparison, so the quote must not occur inside.
+    private static boolean isXPathString(String expression) {
+        return isQuoted(expression)
+                && expression.indexOf(expression.charAt(0), 1) == expression.length() - 1;
     }
 
     // e.g. get-property('ERROR_MESSAGE') -> $ctx:ERROR_MESSAGE, provided ERROR_MESSAGE is actually
     // available in ctx.variables; anything else, including a name not known to be set, becomes an
-    // UnsupportedCall instead of a reference that would not compile.
+    // UnsupportedExpression instead of a reference that would not compile.
     @NotNull
     private static SynapseExpression parseGetProperty(String expression, Set<String> availableProperties) {
         Matcher matcher = GET_PROPERTY_PATTERN.matcher(expression);
         if (matcher.matches() && availableProperties.contains(matcher.group(1))) {
             return new PropertyExpression(DEFAULT_SCOPE, matcher.group(1));
         }
-        return new UnsupportedCall(expression);
+        return new UnsupportedExpression(expression);
     }
 }

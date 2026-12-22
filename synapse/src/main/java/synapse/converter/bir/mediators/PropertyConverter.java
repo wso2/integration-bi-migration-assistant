@@ -59,6 +59,7 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
     }
 
     private static final String CATEGORY = "Unsupported property";
+    private static final String EXPRESSION_CATEGORY = "Unsupported expression";
 
     private static void convertProperty(Property property, ScopeContext context) {
         switch (property.scope()) {
@@ -69,7 +70,8 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
                 context.ensureContextAvailable();
                 if (property.hasExpression()) {
                     // A transport header is a string slot, so the expression is coerced to string.
-                    resolveExpression(property.expression(), false, SynapseType.STRING, context).ifPresent(value ->
+                    resolveExpression(property.expression(), false, SynapseType.STRING, origin(property), context)
+                            .ifPresent(value ->
                             context.statements().add(new Statement.BallerinaStatement(
                                     "ctx.headers[\"" + property.name() + "\"] = " + value + ";")));
                 } else {
@@ -84,13 +86,15 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
                 context.ensureContextAvailable();
                 if (HTTP_STATUS_PROPERTY.equalsIgnoreCase(property.name())) {
                     // The status code is an int slot, so the value or expression is coerced to int.
-                    resolveExpression(rawValue(property), !property.hasExpression(), SynapseType.INTEGER, context)
+                    resolveExpression(rawValue(property), !property.hasExpression(), SynapseType.INTEGER,
+                            origin(property), context)
                             .ifPresent(value -> context.statements().add(new Statement.BallerinaStatement(
                                     "ctx.statusCode = " + value + ";")));
                 } else {
                     // A generic axis2 property lands in a map<anydata> slot, which accepts any value, so
                     // no type conversion is applied.
-                    ExpressionEval result = emitExpression(rawValue(property), !property.hasExpression(), context);
+                    ExpressionEval result = emitExpression(rawValue(property), !property.hasExpression(),
+                            origin(property), context);
                     if (result.warning().isEmpty()) {
                         context.statements().add(new Statement.BallerinaStatement(
                                 "ctx.axis2[\"" + property.name() + "\"] = " + result.value() + ";"));
@@ -164,9 +168,18 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
             return;
         }
         context.shared().addProperty(property.name(), toBallerinaType(property.type()), property.scope());
-        resolveExpression(rawValue(property), !property.hasExpression(), property.type(), context).ifPresent(value ->
+        resolveExpression(rawValue(property), !property.hasExpression(), property.type(), origin(property),
+                context).ifPresent(value ->
                 context.statements().add(new Statement.BallerinaStatement(
                         "ctx.variables." + property.name() + " = " + value + ";")));
+    }
+
+    public static ExpressionOrigin origin(Property property) {
+        return new ExpressionOrigin("property", propertySnippet(property));
+    }
+
+    // The element that holds an expression, so the report shows it instead of the bare expression text.
+    public record ExpressionOrigin(String tag, String rawXml) {
     }
 
     // The raw text to convert: the expression when present, otherwise the literal value.
@@ -179,17 +192,17 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
     // placeholder is a string that would not type-check against a non-string target, so the caller omits
     // the assignment and leaves the (optional) target unset.
     public static Optional<String> resolveExpression(String raw, boolean isLiteral, SynapseType expectedType,
-                                                      ScopeContext context) {
+                                                      ExpressionOrigin origin, ScopeContext context) {
         Set<String> availableProperties = context.shared().availableDefaultScopeProperties();
         return resolveExpression(SynapseExpressionParser.parse(raw, isLiteral, availableProperties), raw, expectedType,
-                context);
+                origin, context);
     }
 
     // Same as above, but for a caller that already parsed the raw expression to inspect its shape and
     // would otherwise have to parse it a second time here.
     public static Optional<String> resolveExpression(SynapseExpression parsed, String raw, SynapseType expectedType,
-                                                      ScopeContext context) {
-        ExpressionEval result = emitExpression(parsed, raw, context);
+                                                      ExpressionOrigin origin, ScopeContext context) {
+        ExpressionEval result = emitExpression(parsed, raw, origin, context);
         if (result.warning().isPresent()) {
             return Optional.empty();
         }
@@ -201,14 +214,22 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
         return Optional.of(TypeConverter.convertAnyData(expression, expectedType, context.shared()));
     }
 
-    private static ExpressionEval emitExpression(String raw, boolean isLiteral, ScopeContext context) {
+    private static ExpressionEval emitExpression(String raw, boolean isLiteral, ExpressionOrigin origin,
+                                                 ScopeContext context) {
         Set<String> availableProperties = context.shared().availableDefaultScopeProperties();
-        return emitExpression(SynapseExpressionParser.parse(raw, isLiteral, availableProperties), raw, context);
+        return emitExpression(SynapseExpressionParser.parse(raw, isLiteral, availableProperties), raw, origin,
+                context);
     }
 
-    private static ExpressionEval emitExpression(SynapseExpression parsed, String raw, ScopeContext context) {
+    private static ExpressionEval emitExpression(SynapseExpression parsed, String raw, ExpressionOrigin origin,
+                                                 ScopeContext context) {
         ExpressionEval result = SynapseExpressionEmitter.emit(parsed, raw);
-        result.warning().ifPresent(warning -> context.statements().add(new Statement.Comment(warning)));
+        result.warning().ifPresent(warning -> {
+            context.statements().add(new Statement.Comment(warning));
+            context.shared().reportUnsupported(new UnsupportedEntry(EXPRESSION_CATEGORY, origin.tag(),
+                    context.shared().currentFile(), "The expression '" + raw
+                            + "' is not supported; manual conversion required.", origin.rawXml()));
+        });
         if (result.requiresXmlData()) {
             context.importStatements().add(SynapseExpressionEmitter.XML_DATA_IMPORT);
             // The XPath transform coerces its root via convertToXml; ensure that helper is emitted.

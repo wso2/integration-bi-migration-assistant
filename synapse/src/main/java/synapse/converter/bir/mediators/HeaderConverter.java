@@ -63,7 +63,8 @@ public class HeaderConverter implements BIRConverter<ScopeContext> {
             return;
         }
         // MI sets a header whose expression evaluates to null to "", which is what convertToString(()) gives.
-        PropertyConverter.resolveExpression(header.expression().orElseThrow(), false, SynapseType.STRING, context)
+        PropertyConverter.resolveExpression(header.expression().orElseThrow(), false, SynapseType.STRING,
+                        new PropertyConverter.ExpressionOrigin("header", header.rawXml()), context)
                 .ifPresent(value -> addSetHeader(header, value, context));
     }
 

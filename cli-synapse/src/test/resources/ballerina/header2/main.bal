@@ -32,7 +32,7 @@ service /soap on httpListener {
             // Original Synapse:
             // <header name="" scope="transport" value="noName" xmlns="http://ws.apache.org/ns/synapse"/>
             ctx.headers["X-Kept"] = "kept";
-            // TODO: unsupported get-property(...) call in expression: 'get-property('notDefined')'
+            // TODO: unrecognized Synapse expression: 'get-property('notDefined')'
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);
