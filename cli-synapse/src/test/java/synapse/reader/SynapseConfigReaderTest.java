@@ -17,6 +17,7 @@
  */
 package synapse.reader;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import synapse.converter.TestUtils;
 
@@ -28,6 +29,7 @@ import java.util.List;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -55,6 +57,29 @@ public class SynapseConfigReaderTest {
             assertFalse(names.contains("artifact.xml"), "artifact.xml descriptor must be skipped");
             assertFalse(names.contains("ARTIFACT.XML"), "artifact.xml descriptor must be skipped case-insensitively");
             assertEquals(collected.size(), 2, "only the two real artifacts should be collected");
+        } finally {
+            TestUtils.deleteDirectory(project);
+        }
+    }
+
+    @DataProvider
+    public Object[][] malformedHeaders() {
+        return new Object[][]{
+                {"<header scope=\"transport\" value=\"v\"/>"},
+                {"<header name=\"X-A\" scope=\"transport\"/>"},
+                {"<header name=\"X-A\" scope=\"axis2\" value=\"v\"/>"}
+        };
+    }
+
+    // HeaderMediatorFactory rejects these at deploy time, so the reader treats them as malformed input.
+    @Test(dataProvider = "malformedHeaders")
+    public void rejectsMalformedHeader(String header) throws IOException {
+        Path project = Files.createTempDirectory("synapse-header-test");
+        try {
+            Path sequence = project.resolve("sequence.xml");
+            Files.writeString(sequence, "<sequence name=\"s\" xmlns=\"http://ws.apache.org/ns/synapse\">"
+                    + header + "</sequence>");
+            assertThrows(IllegalArgumentException.class, () -> SynapseConfigReader.parse(sequence.toFile()));
         } finally {
             TestUtils.deleteDirectory(project);
         }

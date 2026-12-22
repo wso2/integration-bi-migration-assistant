@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/header" name="HeaderApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/set">
+        <inSequence>
+            <header name="X-Static" scope="transport" value="v1"/>
+            <header name="X-Quoted" scope="transport" value="say &quot;hi&quot;"/>
+            <header name="X-Empty" scope="transport" value=""/>
+            <header name="X-Number" scope="transport" value="42"/>
+            <header name="X-Both" scope="transport" value="fromValue" expression="$trp:X-In"/>
+            <header name="X-Copy" scope="transport" expression="$trp:X-In"/>
+            <property name="orderId" scope="default" type="STRING" value="42"/>
+            <header name="X-Ctx" scope="transport" expression="$ctx:orderId"/>
+            <payloadFactory media-type="json">
+                <format>{"status":"ok"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/xpath">
+        <inSequence>
+            <header name="X-Id" scope="transport" expression="//id"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/remove">
+        <inSequence>
+            <header name="X-Temp" scope="transport" value="temp"/>
+            <header name="x-temp" scope="transport" action="remove"/>
+            <header name="X-Drop" scope="transport" action="remove"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

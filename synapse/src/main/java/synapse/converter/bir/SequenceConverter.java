@@ -51,14 +51,15 @@ public class SequenceConverter implements BIRConverter<ConversionContext> {
         SequenceContext sequenceContext = new SequenceContext(context);
         MediatorConverters.convertMediators(sequence.mediators(), sequenceContext);
         boolean usesContext = sequenceContext.hasContextParam();
+        String functionName = context.sequenceFunctionName(sequence.name());
         context.addSequenceMetadata(new ConversionContext.SequenceMetadata(
-                sequence.name(), sequenceContext.isResponded(), usesContext));
+                sequence.name(), functionName, sequenceContext.isResponded(), usesContext));
         context.addImports(ConversionContext.FUNCTIONS_BAL_FILE, sequenceContext.importStatements());
         List<Parameter> params = new ArrayList<>();
         if (usesContext) {
             params.add(new Parameter("ctx", new TypeDesc.BallerinaType("Context")));
         }
-        context.addFunction(new Function(sequence.name(), params,
+        context.addFunction(new Function(functionName, params,
                 new TypeDesc.BallerinaType("error?"), sequenceContext.statements()));
     }
 }

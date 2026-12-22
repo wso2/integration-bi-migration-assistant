@@ -44,6 +44,7 @@ import synapse.converter.bir.APIConverter;
 import synapse.converter.bir.BIRConverter;
 import synapse.converter.bir.InboundEndpointConverter;
 import synapse.converter.bir.SequenceConverter;
+import synapse.converter.bir.mediators.HeaderConverter;
 import synapse.converter.bir.mediators.classmediator.source.CfrDecompiler;
 import synapse.converter.bir.mediators.classmediator.source.Decompiler;
 import synapse.converter.bir.mediators.classmediator.source.JavaSourceResolver;
@@ -190,6 +191,7 @@ public final class SynapseConverter {
         // these fixed functions
         context.reserveFunctionName(RESPOND_FUNCTION);
         context.reserveFunctionName(EMIT_PAYLOAD_FUNCTION);
+        context.reserveFunctionName(HeaderConverter.REMOVE_HEADER_FUNCTION);
 
         Path sourceRoot = sourceRoot(sourcePath);
         registerUnsupportedArtifacts(dependencyGraph, context, sourceRoot);
