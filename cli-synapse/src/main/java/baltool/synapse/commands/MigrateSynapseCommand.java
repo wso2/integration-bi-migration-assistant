@@ -19,6 +19,7 @@ package baltool.synapse.commands;
 
 import io.ballerina.cli.BLauncherCmd;
 import picocli.CommandLine;
+import synapse.converter.MiVersion;
 import synapse.converter.SynapseConverter;
 
 import java.io.PrintStream;
@@ -37,7 +38,8 @@ public class MigrateSynapseCommand implements BLauncherCmd {
     private static final String CMD_NAME = "migrate-synapse";
     private static final String USAGE = "bal migrate-synapse <source-project-directory-or-file> " +
             "[-o|--out <output-directory>] [-k|--keep-structure] [-v|--verbose] [-d|--dry-run] " +
-            "[-m|--multi-root] [-g|--org-name <organization-name>] [-p|--project-name <project-name>]";
+            "[-m|--multi-root] [-g|--org-name <organization-name>] [-p|--project-name <project-name>] " +
+            "[--mi-version <version>]";
 
     public MigrateSynapseCommand() {
         errStream = System.err;
@@ -73,20 +75,29 @@ public class MigrateSynapseCommand implements BLauncherCmd {
             "-p"}, description = "Project name for the generated Ballerina package")
     private String projectName;
 
+    @CommandLine.Option(names = {"--mi-version"},
+            description = "MI version of the source project, e.g. 4.2.0 (default: read from pom.xml, else 4.2.0)")
+    private String miVersion;
+
     @Override
     public void execute() {
         if (sourcePath == null) {
             errStream.println("Error: Source WSO2 Synapse project directory or artifact file path is required.");
             onInvalidInput();
         }
+        Optional<MiVersion> parsedMiVersion = Optional.ofNullable(miVersion).flatMap(MiVersion::parse);
+        if (miVersion != null && parsedMiVersion.isEmpty()) {
+            errStream.println("Error: Invalid MI version: " + miVersion + " (expected a version such as 4.2.0)");
+            onInvalidInput();
+        }
         SynapseConverter.migrateSynapse(sourcePath, outputPath, keepStructure, verbose, dryRun, multiRoot,
-                Optional.ofNullable(orgName), Optional.ofNullable(projectName));
+                Optional.ofNullable(orgName), Optional.ofNullable(projectName), parsedMiVersion);
     }
 
     private void onInvalidInput() {
         errStream.println("Usage: bal migrate-synapse <source-project-directory-or-file> " +
                 "[-o|--out <output-directory>] [-k|--keep-structure] [-v|--verbose] [-d|--dry-run] [-m|--multi-root] " +
-                "[-g|--org-name <organization-name>] [-p|--project-name <project-name>]");
+                "[-g|--org-name <organization-name>] [-p|--project-name <project-name>] [--mi-version <version>]");
         System.exit(1);
     }
 
@@ -110,6 +121,8 @@ public class MigrateSynapseCommand implements BLauncherCmd {
                         "Treat each child directory as a separate project and convert all of them\n");
         stringBuilder.append("  --org-name, -g           Organization name for the generated Ballerina package\n");
         stringBuilder.append("  --project-name, -p       Project name for the generated Ballerina package\n");
+        stringBuilder.append("  --mi-version             MI version of the source project, e.g. 4.2.0 " +
+                "(default: read from pom.xml, else 4.2.0)\n");
     }
 
     @Override

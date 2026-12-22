@@ -85,10 +85,11 @@ public class SynapseConfigReader {
     // The CAR/Micro Integrator project descriptor. It lists the deployable artifacts but is not itself a
     // Synapse artifact, so it is skipped rather than parsed (and reported as unsupported).
     private static final String ARTIFACT_DESCRIPTOR_FILE = "artifact.xml";
+    private static final String MAVEN_DESCRIPTOR_FILE = "pom.xml";
 
     /**
      * Recursively collect every {@code .xml} file under {@code folder} into {@code xmlFiles}, skipping the
-     * {@code artifact.xml} project descriptor.
+     * {@code artifact.xml} and {@code pom.xml} project descriptors.
      */
     static void collectXmlFiles(File folder, List<File> xmlFiles) {
         File[] files = folder.listFiles();
@@ -106,7 +107,8 @@ public class SynapseConfigReader {
 
     private static boolean isSynapseArtifactFile(String fileName) {
         String lowerCaseName = fileName.toLowerCase(Locale.ROOT);
-        return lowerCaseName.endsWith(".xml") && !lowerCaseName.equals(ARTIFACT_DESCRIPTOR_FILE);
+        return lowerCaseName.endsWith(".xml") && !lowerCaseName.equals(ARTIFACT_DESCRIPTOR_FILE)
+                && !lowerCaseName.equals(MAVEN_DESCRIPTOR_FILE);
     }
 
     public static Element readXMLConfigurationFile(File xmlFile) throws ParserConfigurationException,

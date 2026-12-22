@@ -80,6 +80,7 @@ public class ConversionContext {
     private JavaSourceResolver javaSourceResolver = new JavaSourceResolver(List.of());
     private String currentFile = "";
     private boolean sharedListenerDeclared;
+    private MiVersionResolver.Resolution miVersion = new MiVersionResolver.Resolution(MiVersion.DEFAULT, true);
 
     public void setDependencyGraph(DependencyGraph dependencyGraph) {
         this.dependencyGraph = dependencyGraph;
@@ -87,6 +88,21 @@ public class ConversionContext {
 
     public DependencyGraph dependencyGraph() {
         return dependencyGraph;
+    }
+
+    void setMiVersion(MiVersionResolver.Resolution miVersion) {
+        assert miVersion != null : "miVersion must not be null";
+        this.miVersion = miVersion;
+    }
+
+    @NotNull
+    public MiVersion miVersion() {
+        return miVersion.version();
+    }
+
+    /** Whether the MI version is only the default, so output that depends on it should be reported. */
+    public boolean isMiVersionAssumed() {
+        return miVersion.assumed();
     }
 
     /** The resolver used to locate a class mediator's original Java source; empty by default. */

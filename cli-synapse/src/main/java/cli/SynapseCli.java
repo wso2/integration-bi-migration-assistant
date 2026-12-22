@@ -18,6 +18,7 @@
 
 package cli;
 
+import synapse.converter.MiVersion;
 import synapse.converter.SynapseConverter;
 
 import java.io.PrintStream;
@@ -37,6 +38,7 @@ public class SynapseCli {
         String outputPathArg = null;
         String orgName = null;
         String projectName = null;
+        MiVersion miVersion = null;
         boolean dryRun = false;
         boolean verbose = false;
         boolean keepStructure = false;
@@ -72,6 +74,17 @@ public class SynapseCli {
                         printUsageAndExit();
                     }
                     projectName = args[++i];
+                    break;
+                case "--mi-version":
+                    if (i + 1 >= args.length) {
+                        logger.severe("Error: --mi-version requires an argument");
+                        printUsageAndExit();
+                    }
+                    miVersion = MiVersion.parse(args[++i]).orElse(null);
+                    if (miVersion == null) {
+                        logger.severe("Error: Invalid MI version: " + args[i] + " (expected a version such as 4.2.0)");
+                        printUsageAndExit();
+                    }
                     break;
                 // TODO: the following options are accepted for parity with the `bal migrate-synapse`
                 //  command and the Mule CLI, but are not yet honoured by the Synapse converter.
@@ -110,20 +123,23 @@ public class SynapseCli {
         }
 
         SynapseConverter.migrateSynapse(inputPathArg, outputPathArg, keepStructure, verbose, dryRun, multiRoot,
-                Optional.ofNullable(orgName), Optional.ofNullable(projectName));
+                Optional.ofNullable(orgName), Optional.ofNullable(projectName), Optional.ofNullable(miVersion));
     }
 
     private static void printUsageAndExit() {
         PrintStream err = System.err;
         err.println("Usage: java -jar synapse-migration-assistant.jar <source-project-directory-or-file> " +
                 "[-o|--out <output-directory>] [-d|--dry-run] " +
-                "[-g|--org-name <organization-name>] [-p|--project-name <project-name>]");
+                "[-g|--org-name <organization-name>] [-p|--project-name <project-name>] " +
+                "[--mi-version <version>]");
         err.println();
         err.println("Options:");
         err.println("  -o, --out <path>              Output directory path");
         err.println("  -d, --dry-run                 Simulate the conversion without generating output files");
         err.println("  -g, --org-name <name>         Organization name for the generated Ballerina package");
         err.println("  -p, --project-name <name>     Project name for the generated Ballerina package");
+        err.println("  --mi-version <version>        MI version of the source project, e.g. 4.2.0 (default: read from "
+                + "pom.xml, else 4.2.0)");
         err.println();
         err.println("Not supported yet:");
         err.println("  -v, --verbose                 Enable verbose output during conversion");
