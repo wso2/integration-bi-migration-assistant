@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://ws.apache.org/ns/synapse">
+    <!-- Both names clash with the generated removeJson helper. -->
+    <sequence name="removeJson">
+        <enrich>
+            <source type="inline">{"id": 1, "id": 2, "big": 1e400}</source>
+            <target type="body"/>
+        </enrich>
+    </sequence>
+    <sequence name="removeJsonHelper">
+        <enrich>
+            <source xpath="json-eval($.a)"/>
+            <target action="remove" type="property" property="cart"/>
+        </enrich>
+        <property name="copy" expression="get-property('cart')"/>
+    </sequence>
+    <api name="EnrichEdgeAPI" context="/enrich9">
+        <resource methods="POST" uri-template="/dynamicBody">
+            <inSequence>
+                <enrich>
+                    <source type="inline">{json-eval($.replacement)}</source>
+                    <target type="body"/>
+                </enrich>
+                <respond/>
+            </inSequence>
+        </resource>
+        <resource methods="POST" uri-template="/properties">
+            <inSequence>
+                <property name="list" value="[]" type="STRING"/>
+                <enrich>
+                    <source xpath="json-eval($.value)"/>
+                    <target action="child" type="property" property="list"/>
+                </enrich>
+                <enrich>
+                    <source type="property" property="list"/>
+                    <target action="child" type="property" property="basket"/>
+                </enrich>
+                <enrich>
+                    <source xpath="json-eval($.a)"/>
+                    <target action="remove" type="variable" property="list"/>
+                </enrich>
+                <respond/>
+            </inSequence>
+        </resource>
+        <resource methods="POST" uri-template="/textToElement">
+            <inSequence>
+                <enrich>
+                    <source type="inline">
+                        <new xmlns=""/>
+                    </source>
+                    <target xpath="//item/text()"/>
+                </enrich>
+                <respond/>
+            </inSequence>
+        </resource>
+    </api>
+</definitions>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich2" name="Enrich2Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/replace">
+        <inSequence>
+            <enrich>
+                <source type="inline">"DONE"</source>
+                <target xpath="json-eval($.order.status)"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"qty": 2}</source>
+                <target action="replace" type="custom" xpath="json-eval($.order.items[0])"/>
+            </enrich>
+            <enrich>
+                <source type="inline">[]</source>
+                <target action="replace" xpath="json-eval($.students[*].modules)"/>
+            </enrich>
+            <enrich>
+                <source type="body"/>
+                <target xpath="json-eval($.copy)"/>
+            </enrich>
+            <enrich>
+                <source type="inline">1</source>
+                <target xpath="json-eval($['order']['line count'])"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/child">
+        <inSequence>
+            <enrich>
+                <source type="inline">{"sku": "X1"}</source>
+                <target action="child" xpath="json-eval($.order.items)"/>
+            </enrich>
+            <enrich>
+                <source type="inline">{"added": true}</source>
+                <target action="child" xpath="json-eval($)"/>
+            </enrich>
+            <property name="module" type="STRING" value="CS004"/>
+            <enrich>
+                <source type="property" property="module"/>
+                <target action="child" xpath="json-eval(data.students[0].modules)"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/extract">
+        <inSequence>
+            <enrich>
+                <source xpath="json-eval($.order.id)"/>
+                <target type="property" property="orderId"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.students[*].name)"/>
+                <target type="property" property="names"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.order)" clone="false"/>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/move">
+        <inSequence>
+            <enrich>
+                <source xpath="json-eval($.order.note)" clone="false"/>
+                <target action="child" xpath="json-eval($.notes)"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.order.tmp)" clone="false"/>
+                <target type="property" property="tmp"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/propertyChild">
+        <inSequence>
+            <enrich>
+                <source xpath="json-eval($.list)"/>
+                <target type="property" property="list"/>
+            </enrich>
+            <enrich>
+                <source type="inline">"last"</source>
+                <target action="child" type="property" property="list"/>
+            </enrich>
+            <enrich>
+                <source type="property" property="list"/>
+                <target xpath="json-eval($.list)"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

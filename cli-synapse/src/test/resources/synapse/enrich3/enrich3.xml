@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/enrich3" name="Enrich3Api" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/remove">
+        <inSequence>
+            <enrich>
+                <source xpath="json-eval($.order.tmp)"/>
+                <target action="remove" type="body"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.students[*].modules,$.students[0])"/>
+                <target action="remove" type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/removeProperty">
+        <inSequence>
+            <enrich>
+                <source type="body"/>
+                <target type="property" property="students"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.students[0])"/>
+                <target action="remove" type="property" property="students"/>
+            </enrich>
+            <enrich>
+                <source type="property" property="students"/>
+                <target type="body"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/rename">
+        <inSequence>
+            <enrich>
+                <source type="inline">fullName</source>
+                <target action="replace" type="key" xpath="json-eval($.user.name)"/>
+            </enrich>
+            <enrich>
+                <source type="inline">firstName</source>
+                <target action="replace" type="key" xpath="json-eval($.students[*].name)"/>
+            </enrich>
+            <enrich>
+                <source xpath="json-eval($.newKey)"/>
+                <target type="key" xpath="json-eval($.old)"/>
+            </enrich>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>
