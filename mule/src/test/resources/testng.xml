@@ -65,6 +65,9 @@
             <class name="mule.v4.model.MuleModelTest"/>
             <class name="mule.v4.blocks.MUnitTest"/>
             <class name="mule.v3.blocks.MUnitTest"/>
+        
+            <class name="mule.v3.reader.XxeProtectionTest"/>
+            <class name="mule.v4.reader.XxeProtectionTest"/>
         </classes>
     </test>
 </suite>
