@@ -63,7 +63,7 @@ public class SynapseExpressionTest {
                 { "$body", "ctx.payload", false },
                 // PropertyExpression: a named value within a scope.
                 { "$ctx:prop1", "ctx.variables.prop1", false },
-                { "$trp:Host", "ctx.headers[\"Host\"]", false },
+                { "$trp:Host", "getHeader(ctx, \"Host\")", false },
                 { "$axis2:HTTP_SC", "ctx.statusCode", false },
                 // XPathExpression: an XPath over a property.
                 { "$ctx:prop1//name",
@@ -72,7 +72,7 @@ public class SynapseExpressionTest {
                 { "//items", "check xmldata:transform(check convertToXml(ctx.payload), `//items`, string)", true },
                 { "$body//items", "check xmldata:transform(check convertToXml(ctx.payload), `//items`, string)", true },
                 { "$trp:Host//x",
-                        "check xmldata:transform(check convertToXml(ctx.headers[\"Host\"]), `//x`, string)", true },
+                        "check xmldata:transform(check convertToXml(getHeader(ctx, \"Host\")), `//x`, string)", true },
                 { "$axis2:HTTP_SC//x",
                         "check xmldata:transform(check convertToXml(ctx.axis2[\"HTTP_SC\"]), `//x`, string)", true },
         };

@@ -61,7 +61,7 @@ The migration tool currently supports the following Synapse elements:
 | `<payloadFactory>` | response payload |
 | `<respond>` | response return |
 | `<property>` (static name only) | response header, status code, or local variable |
-| `<header>` (`scope="transport"`) | `ctx.headers["<name>"] = <value>` for a `value`/`expression`; `action="remove"` becomes a generated `removeHeader(ctx, "<name>")` that matches names case-insensitively, as MI does |
+| `<header>` (`scope="transport"`) | `setHeader(ctx, "<name>", <value>)` for a `value`/`expression`; `action="remove"` becomes `removeHeader(ctx, "<name>")` |
 | `<faultSequence>` (inline or resolved `key="…"` reference to a project-level sequence) | `on fail` clause of a `do` block wrapping the resource body |
 
 ## Unsupported constructs (TODOs)
@@ -87,6 +87,12 @@ translation is surfaced as a TODO so the generated package still builds around t
   the error rather than also responding.
 - **Unsupported `<property>` scopes / `remove` actions** and **unresolved `<sequence key="…"/>`
   references** become inline `// TODO` comments and are recorded in the report.
+- **Transport headers**: each HTTP resource copies the request headers into `ctx.headers`, so `$trp:<name>` reads
+  them and `<respond/>` echoes them, as MI does. Generated `getHeader`, `setHeader` and `removeHeader` helpers match
+  names case-insensitively, like MI's transport header map. `respond` skips `Content-Type` (MI takes it from the
+  payload) and the headers the transport manages (`Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`,
+  `User-Agent`, `Date`, `Server`). A request header sent more than once keeps only its first value, so the response
+  echoes one value where MI echoes all of them.
 - **SOAP headers**: a `<header>` in the default scope (a namespaced SOAP header block, a WS-Addressing header, or an
   inline XML header) becomes an inline `// TODO` comment and is recorded in the report.
 

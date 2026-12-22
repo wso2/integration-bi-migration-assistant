@@ -36,6 +36,9 @@ public class HeaderConverter implements BIRConverter<ScopeContext> {
     private static final String TRANSPORT_SCOPE = "transport";
     private static final String CATEGORY = "Unsupported header";
     public static final String REMOVE_HEADER_FUNCTION = "removeHeader";
+    public static final String GET_HEADER_FUNCTION = "getHeader";
+    public static final String SET_HEADER_FUNCTION = "setHeader";
+    public static final String COPY_REQUEST_HEADERS_FUNCTION = "copyRequestHeaders";
 
     @Override
     public void convert(SynapseNode node, ScopeContext context) {
@@ -70,11 +73,11 @@ public class HeaderConverter implements BIRConverter<ScopeContext> {
 
     private static void addSetHeader(Header header, String value, ScopeContext context) {
         context.statements().add(new Statement.BallerinaStatement(
-                "ctx.headers[" + toStringLiteral(header.name()) + "] = " + value + ";"));
+                SET_HEADER_FUNCTION + "(ctx, " + toStringLiteral(header.name()) + ", " + value + ");"));
     }
 
     // MI uses a name or value attribute as the raw string, so it bypasses literal parsing (which reads 42 as an int).
-    private static String toStringLiteral(String value) {
+    public static String toStringLiteral(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
                 .replace("\r", "\\r").replace("\t", "\\t") + "\"";
     }

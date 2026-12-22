@@ -39,6 +39,7 @@ import org.jetbrains.annotations.NotNull;
 import synapse.converter.ConversionContext;
 import synapse.converter.ConversionContext.UnsupportedEntry;
 import synapse.converter.ResourceContext;
+import synapse.converter.bir.mediators.HeaderConverter;
 import synapse.model.Synapse.InboundEndpoint;
 import synapse.model.Synapse.KeyStoreConfig;
 import synapse.model.Synapse.Param;
@@ -163,6 +164,8 @@ public class InboundEndpointConverter implements BIRConverter<ConversionContext>
 
         ResourceContext resourceContext = new ResourceContext(context);
         resourceContext.initContext();
+        resourceContext.statements().add(new Statement.BallerinaStatement(
+                HeaderConverter.COPY_REQUEST_HEADERS_FUNCTION + "(ctx, request);"));
         resourceContext.statements().add(new Statement.BallerinaStatement("check emitPayload(ctx, request);"));
         MediatorConverters.convertMediators(
                 List.of(new SequenceMediator(inboundEndpoint.sequenceKey())), resourceContext);

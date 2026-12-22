@@ -11,6 +11,7 @@ service / on httpInboundUnresolvedOnErrorListener {
         Context ctx = {variables: {}, caller: caller};
         // TODO: Unresolved Synapse fault sequence reference 'missingFaultSeq' (from inboundEndpoint.xml). Referenced fault sequence 'missingFaultSeq' was not found among the converted artifacts; falling back to the default error handler.
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             check mainFlow(ctx);
         } on fail error err {

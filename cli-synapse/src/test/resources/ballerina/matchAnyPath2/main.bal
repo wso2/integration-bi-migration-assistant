@@ -7,6 +7,7 @@ service /gateway on httpListener {
     resource function post [string... path](http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             ctx.payload = {"matched": true};
             check respond(ctx);

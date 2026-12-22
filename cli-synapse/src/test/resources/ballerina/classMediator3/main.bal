@@ -4,9 +4,10 @@ import ballerina/log;
 public listener http:Listener httpListener = new (8080);
 
 service /branch on httpListener {
-    resource function get greet(http:Caller caller) returns error? {
+    resource function get greet(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             ctx.payload = {"msg": "hello"};
             branchMediator(ctx);
             check respond(ctx);

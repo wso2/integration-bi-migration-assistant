@@ -4,12 +4,13 @@ import ballerina/log;
 public listener http:Listener httpListener = new (8080);
 
 service /seq on httpListener {
-    resource function get .(http:Caller caller) returns error? {
+    resource function get .(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             removeHeader2(ctx);
             check setHeaders(ctx);
-            ctx.headers["X-Typed"] = "typed";
+            setHeader(ctx, "X-Typed", "typed");
             check respond(ctx);
         } on fail error err {
             log:printError("Unhandled error in mediation", 'error = err);

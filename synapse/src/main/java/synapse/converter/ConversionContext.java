@@ -224,7 +224,7 @@ public class ConversionContext {
 
     /**
      * Reserves {@code name} so no class mediator stub or sequence function can claim it — used for the fixed
-     * {@code respond}/{@code emitPayload}/{@code removeHeader} functions, whose names must be off-limits from the
+     * {@code respond}/{@code emitPayload} and header helper functions, whose names must be off-limits from the
      * start of the run, before {@link #addFunction} is called for them at the very end.
      */
     public void reserveFunctionName(String name) {

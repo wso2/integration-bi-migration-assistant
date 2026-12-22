@@ -106,6 +106,8 @@ public final class SynapseConverter {
     private static final String REQUEST_PARAM = "request";
     private static final String RESPOND_FUNCTION = "respond";
     private static final String EMIT_PAYLOAD_FUNCTION = "emitPayload";
+    private static final String TRANSPORT_MANAGED_HEADERS = "[\"content-type\", \"content-length\", "
+            + "\"transfer-encoding\", \"connection\", \"keep-alive\", \"user-agent\", \"date\", \"server\"]";
     private static final String HTTP_CALLER = "http:Caller";
     private static final String HTTP_REQUEST = "http:Request";
     private static final String ERROR_OPTIONAL = "error?";
@@ -192,6 +194,9 @@ public final class SynapseConverter {
         context.reserveFunctionName(RESPOND_FUNCTION);
         context.reserveFunctionName(EMIT_PAYLOAD_FUNCTION);
         context.reserveFunctionName(HeaderConverter.REMOVE_HEADER_FUNCTION);
+        context.reserveFunctionName(HeaderConverter.GET_HEADER_FUNCTION);
+        context.reserveFunctionName(HeaderConverter.SET_HEADER_FUNCTION);
+        context.reserveFunctionName(HeaderConverter.COPY_REQUEST_HEADERS_FUNCTION);
 
         Path sourceRoot = sourceRoot(sourcePath);
         registerUnsupportedArtifacts(dependencyGraph, context, sourceRoot);
@@ -225,6 +230,7 @@ public final class SynapseConverter {
             context.classMediatorStubs().forEach(context::addFunction);
             addRespondFunction(context);
             addEmitPayloadFunction(context);
+            addHeaderFunctions(context);
             // Flush the Context record to types.bal now that every artifact's default properties have
             // been collected.
             writeArtifacts(targetDir, context, writtenImports);
@@ -382,13 +388,41 @@ public final class SynapseConverter {
                 List.of(
                         new Statement.BallerinaStatement("http:Response response = new;"),
                         new Statement.BallerinaStatement("response.setPayload(ctx.payload);"),
+                        // MI takes Content-Type from the payload and lets the transport manage the rest.
                         new Statement.BallerinaStatement(
                                 "foreach [string, string] [name, value] in ctx.headers.entries() {"
-                                        + " response.setHeader(name, value); }"),
+                                        + " if " + TRANSPORT_MANAGED_HEADERS
+                                        + ".indexOf(name.toLowerAscii()) is () { response.setHeader(name, value); } }"),
                         new Statement.BallerinaStatement("int? statusCode = ctx.statusCode;"),
                         new Statement.BallerinaStatement("if statusCode is int { response.statusCode = statusCode; }"),
                         new Statement.BallerinaStatement(
                                 "check (<http:Caller>ctx.caller)->respond(response);"))));
+    }
+
+    // MI's transport header map ignores name case, so every header access goes through these helpers.
+    private static void addHeaderFunctions(ConversionContext context) {
+        Parameter ctxParam = new Parameter("ctx", new BallerinaType(CONTEXT_TYPE));
+        Parameter nameParam = new Parameter("name", BuiltinType.STRING);
+        context.addFunction(new Function(HeaderConverter.GET_HEADER_FUNCTION, List.of(ctxParam, nameParam),
+                new BallerinaType("string?"),
+                List.of(new Statement.BallerinaStatement(
+                                "foreach [string, string] [key, value] in ctx.headers.entries() {"
+                                        + " if key.equalsIgnoreCaseAscii(name) { return value; } }"),
+                        new Statement.BallerinaStatement("return ();"))));
+        context.addFunction(new Function(HeaderConverter.SET_HEADER_FUNCTION,
+                List.of(ctxParam, nameParam, new Parameter("value", BuiltinType.STRING)),
+                List.of(new Statement.BallerinaStatement(
+                                "foreach string key in ctx.headers.keys() {"
+                                        + " if key.equalsIgnoreCaseAscii(name) {"
+                                        + " ctx.headers[key] = value; return; } }"),
+                        new Statement.BallerinaStatement("ctx.headers[name] = value;"))));
+        context.addFunction(new Function(HeaderConverter.COPY_REQUEST_HEADERS_FUNCTION,
+                List.of(ctxParam, new Parameter(REQUEST_PARAM, new BallerinaType(HTTP_REQUEST))),
+                List.of(new Statement.BallerinaStatement(
+                        "foreach string name in request.getHeaderNames() {"
+                                + " string|http:HeaderNotFoundError value = request.getHeader(name);"
+                                + " if value is string { " + HeaderConverter.SET_HEADER_FUNCTION
+                                + "(ctx, name, value); } }"))));
     }
 
     private static void addEmitPayloadFunction(ConversionContext context) {

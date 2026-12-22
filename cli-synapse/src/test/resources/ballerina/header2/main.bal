@@ -7,6 +7,7 @@ service /soap on httpListener {
     resource function post .(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             // TODO: Unsupported Synapse header 'ns:Auth' (from headerApi.xml). SOAP headers (the default scope) are not supported; manual conversion required.
             // Original Synapse:
@@ -31,7 +32,7 @@ service /soap on httpListener {
             // TODO: Unsupported Synapse header without a name (from headerApi.xml). A transport header without a name is not supported; manual conversion required.
             // Original Synapse:
             // <header name="" scope="transport" value="noName" xmlns="http://ws.apache.org/ns/synapse"/>
-            ctx.headers["X-Kept"] = "kept";
+            setHeader(ctx, "X-Kept", "kept");
             // TODO: unrecognized Synapse expression: 'get-property('notDefined')'
             check respond(ctx);
         } on fail error err {

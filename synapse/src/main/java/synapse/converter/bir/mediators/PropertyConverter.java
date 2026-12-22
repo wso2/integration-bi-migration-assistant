@@ -73,10 +73,14 @@ public class PropertyConverter implements BIRConverter<ScopeContext> {
                     resolveExpression(property.expression(), false, SynapseType.STRING, origin(property), context)
                             .ifPresent(value ->
                             context.statements().add(new Statement.BallerinaStatement(
-                                    "ctx.headers[\"" + property.name() + "\"] = " + value + ";")));
+                                    HeaderConverter.SET_HEADER_FUNCTION + "(ctx, "
+                                            + HeaderConverter.toStringLiteral(property.name()) + ", " + value
+                                            + ");")));
                 } else {
                     context.statements().add(new Statement.BallerinaStatement(
-                            "ctx.headers[\"" + property.name() + "\"] = \"" + property.value() + "\";"));
+                            HeaderConverter.SET_HEADER_FUNCTION + "(ctx, "
+                                    + HeaderConverter.toStringLiteral(property.name()) + ", "
+                                    + HeaderConverter.toStringLiteral(property.value()) + ");"));
                 }
             }
             case AXIS2_SCOPE -> {

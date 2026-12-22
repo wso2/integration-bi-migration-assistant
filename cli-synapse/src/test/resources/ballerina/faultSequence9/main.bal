@@ -7,6 +7,7 @@ service /faultdemo on httpListener {
     resource function post test(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             ctx.variables.qtyRaw = convertToString(check xmldata:transform(check convertToXml(ctx.payload), `//quantity`, string));
             ctx.payload = {"Hello": "World"};
