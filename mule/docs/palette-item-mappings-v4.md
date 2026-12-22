@@ -10768,7 +10768,7 @@ import ballerina/log;
 
 public type Vars record {|
     string externalId?;
-    any searchId?;
+    anydata searchId?;
     json 'order?;
     json orderId?;
     json order\-ref?;
@@ -10797,7 +10797,7 @@ service / on config {
 
     resource function get search/[string id](http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new, uriParams: {id}}};
-        any searchId = setSearchid(ctx);
+        anydata searchId = setSearchid(ctx);
         ctx.vars.searchId = searchId;
         json orderId = check setSearchid1(ctx);
         ctx.vars.orderId = orderId;
@@ -10821,7 +10821,7 @@ service / on config {
     }
 }
 
-public function setSearchid(Context ctx) returns any => ctx.vars?.externalId ?: ((ctx.attributes.uriParams.hasKey("id") ? ctx.attributes.uriParams.get("id") : ()));
+public function setSearchid(Context ctx) returns anydata => ctx.vars?.externalId ?: ((ctx.attributes.uriParams.hasKey("id") ? ctx.attributes.uriParams.get("id") : ()));
 
 public function setSearchid1(Context ctx) returns json|error => check ctx.vars?.'order?.id;
 
