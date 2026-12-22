@@ -5,11 +5,11 @@ public type Context record {|
 |};
 
 public function log\-without\-output\-directive(Context ctx) {
-    any logMessage0 = _dwMethod(ctx);
+    anydata logMessage0 = _dwMethod(ctx);
     log:printInfo(logMessage0.toString());
 }
 
-public function _dwMethod(Context ctx) returns any {
+public function _dwMethod(Context ctx) returns anydata {
     string status = "ok";
     return {
         "status": status,

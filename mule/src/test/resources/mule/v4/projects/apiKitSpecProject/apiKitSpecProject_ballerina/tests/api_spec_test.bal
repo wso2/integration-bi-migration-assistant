@@ -57,6 +57,12 @@ function testPostOrdersOrderIdNotesRejectsMissingRequiredHeaders() returns error
 }
 
 @test:Config {groups: ["api-spec"]}
+function testDeleteFlagsActiveAnswersNotImplemented() returns error? {
+    http:Response response = check ordersConfigClient->delete("/api/flags/true", ());
+    test:assertEquals(response.statusCode, 501);
+}
+
+@test:Config {groups: ["api-spec"]}
 function testOrdersConfigAnswersNotFoundToUnknownPath() returns error? {
     http:Response response = check ordersConfigClient->get("/api/api-spec-test/no/such/path");
     test:assertEquals(response.statusCode, 404);

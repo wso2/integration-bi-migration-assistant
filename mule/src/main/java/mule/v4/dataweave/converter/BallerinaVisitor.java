@@ -1286,7 +1286,8 @@ public class BallerinaVisitor extends DataWeaveBaseVisitor<Void> {
     // supplies the value those keep the checked lookup that fails on a missing param.
     private void closeUriParamAccessWithoutDefault(StringBuilder exprBuilder) {
         String outputType = dwContext.currentScriptContext.outputType;
-        if (dwContext.inDefaultOperand || outputType.equals("json") || outputType.equals(DWUtils.BAL_ANY_TYPE)) {
+        if (dwContext.inDefaultOperand || outputType.equals("json")
+                || outputType.equals(DWUtils.BAL_ANYDATA_TYPE_NAME)) {
             exprBuilder.append(": ())");
             return;
         }
