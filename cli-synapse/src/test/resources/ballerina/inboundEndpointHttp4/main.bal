@@ -10,6 +10,7 @@ service / on implicitFaultInboundListener {
         Context ctx = {variables: {}, caller: caller};
         // TODO: Implicit Synapse fault sequence 'fault'. This inbound endpoint has no onError of its own; because a project-level sequence named 'fault' exists, it is used implicitly as this inbound endpoint's error handler. Verify this matches the intended behavior, or rename the sequence if it is unrelated to error handling.
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             check foo(ctx);
         } on fail error err {

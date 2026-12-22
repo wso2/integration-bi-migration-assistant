@@ -16,6 +16,8 @@ public type Variables record {|
     xml xmlFromAny?;
     json jsonFromAny?;
     int unsupported?;
+    string concatVar?;
+    boolean flag?;
 |};
 
 public type Context record {|

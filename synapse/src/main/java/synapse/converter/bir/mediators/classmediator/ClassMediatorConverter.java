@@ -154,12 +154,13 @@ public class ClassMediatorConverter implements BIRConverter<ScopeContext> {
         }
         Set<String> availableProperties = context.shared().availableDefaultScopeProperties();
         SynapseExpression parsed = SynapseExpressionParser.parse(property.expression(), false, availableProperties);
-        if (parsed instanceof SynapseExpression.Literal || parsed instanceof SynapseExpression.UnsupportedCall) {
+        if (parsed instanceof SynapseExpression.Literal || parsed instanceof SynapseExpression.UnsupportedExpression) {
             PropertyConverter.reportUnsupported(property, context,
                     "The expression is not recognized by the property converter; manual conversion required.");
             return Optional.empty();
         }
-        return PropertyConverter.resolveExpression(parsed, property.expression(), SynapseType.STRING, context)
+        return PropertyConverter.resolveExpression(parsed, property.expression(), SynapseType.STRING,
+                        PropertyConverter.origin(property), context)
                 .map(BallerinaExpression::new);
     }
 

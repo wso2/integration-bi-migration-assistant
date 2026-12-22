@@ -74,6 +74,7 @@ public class ConversionContext {
     private final Map<String, Function> converterFunctions = new LinkedHashMap<>();
     private final Map<String, Function> classMediatorStubs = new LinkedHashMap<>();
     private final Set<String> generatedFunctionNames = new LinkedHashSet<>();
+    private final Set<String> reservedFunctionNames = new LinkedHashSet<>();
     private final List<UnsupportedEntry> unsupported = new ArrayList<>();
 
     private DependencyGraph dependencyGraph;
@@ -222,12 +223,18 @@ public class ConversionContext {
     }
 
     /**
-     * Reserves {@code name} so no class mediator stub can claim it — used for the fixed
-     * {@code respond}/{@code emitPayload} functions, whose names must be off-limits from the start of the
-     * run, before {@link #addFunction} is called for them at the very end.
+     * Reserves {@code name} so no class mediator stub or sequence function can claim it — used for the fixed
+     * {@code respond}/{@code emitPayload} and header helper functions, whose names must be off-limits from the
+     * start of the run, before {@link #addFunction} is called for them at the very end.
      */
     public void reserveFunctionName(String name) {
         generatedFunctionNames.add(name);
+        reservedFunctionNames.add(name);
+    }
+
+    // A sequence keeps its name as its function name unless a generated helper owns that name.
+    public String sequenceFunctionName(String sequenceName) {
+        return reservedFunctionNames.contains(sequenceName) ? sequenceName + "Sequence" : sequenceName;
     }
 
     /**
@@ -334,7 +341,7 @@ public class ConversionContext {
     // responds / sets a property propagates during conversion — so a call site can decide across chains
     // whether to check the call and pass ctx. Only mediators actually reached count: a mediator left
     // unreached after a respond, say, is not recorded.
-    public record SequenceMetadata(String name, boolean containsRespond, boolean usesContext) {
+    public record SequenceMetadata(String name, String functionName, boolean containsRespond, boolean usesContext) {
     }
 
     // Types and scope of a Synapse property, retained per property name so the generated Context record

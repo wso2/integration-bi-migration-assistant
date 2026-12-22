@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/seq" name="SeqHeaderApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <class name="com.example.RemoveHeader"/>
+            <sequence key="setHeaders"/>
+            <header name="X-Typed" scope="transport" type="STRING" value="typed"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

@@ -3,10 +3,11 @@ import ballerina/http;
 public listener http:Listener httpListener = new (8080);
 
 service /api on httpListener {
-    resource function get unittest(http:Caller caller) returns error? {
+    resource function get unittest(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
-            ctx.headers["HTTP_SC"] = "200";
+            copyRequestHeaders(ctx, request);
+            setHeader(ctx, "HTTP_SC", "200");
             ctx.payload = "GET RESPONSE";
             check respond(ctx);
         } on fail error err {
@@ -16,6 +17,7 @@ service /api on httpListener {
     resource function post unittest(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             ctx.statusCode = 201;
             ctx.payload = "POST RESPONSE";
@@ -27,6 +29,7 @@ service /api on httpListener {
     resource function put unittest(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             ctx.statusCode = 201;
             ctx.payload = "PUT RESPONSE";
@@ -38,8 +41,9 @@ service /api on httpListener {
     resource function delete unittest(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
-            ctx.headers["HTTP_SC"] = "200";
+            setHeader(ctx, "HTTP_SC", "200");
             ctx.payload = "DELETE RESPONSE";
             check respond(ctx);
         } on fail error err {

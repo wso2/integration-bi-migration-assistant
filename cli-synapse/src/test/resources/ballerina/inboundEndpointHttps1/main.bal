@@ -10,6 +10,7 @@ service / on httpsInboundListener {
     resource function 'default [string... path](http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             check foo(ctx);
         } on fail error err {

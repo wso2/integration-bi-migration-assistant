@@ -23,4 +23,11 @@
     <!-- Unsupported expression on a typed field: the assignment is omitted (a string placeholder would
          not type-check against int), leaving only the recorded TODO warning. -->
     <property name="unsupported" scope="default" type="INTEGER" expression="$query:q"/>
+
+    <!-- Unrecognized expressions in each scope are reported, not turned into strings. -->
+    <property name="concatVar" scope="default" type="STRING" expression="concat('a', 'b')"/>
+    <property name="X-Id" scope="transport" expression="json-eval($.id)"/>
+    <property name="custom" scope="axis2" expression="${payload.id}"/>
+    <property name="HTTP_SC" scope="axis2" expression="order/status"/>
+    <property name="flag" scope="default" type="BOOLEAN" expression="true"/>
 </sequence>

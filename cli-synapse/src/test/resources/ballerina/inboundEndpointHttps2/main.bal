@@ -13,6 +13,7 @@ service / on secureInboundEndpointListener {
         Context ctx = {variables: {}, caller: caller};
         // TODO: Unresolved Synapse fault sequence reference 'fault' (from inboundEndpoint.xml). Referenced fault sequence 'fault' was not found among the converted artifacts; falling back to the default error handler.
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             // TODO: Unresolved Synapse sequence reference 'FileProcessSequence' (from inboundEndpoint.xml). Referenced sequence 'FileProcessSequence' was not found among the converted artifacts; manual conversion required.
             // Original Synapse:

@@ -10,6 +10,7 @@ service / on unresolvedInboundListener {
     resource function 'default [string... path](http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             // TODO: Unresolved Synapse sequence reference 'missing' (from inboundEndpoint.xml). Referenced sequence 'missing' was not found among the converted artifacts; manual conversion required.
             // Original Synapse:

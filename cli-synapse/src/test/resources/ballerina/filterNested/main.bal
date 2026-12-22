@@ -7,6 +7,7 @@ service /orders on httpListener {
     resource function post create(http:Caller caller, http:Request request) returns error? {
         Context ctx = {variables: {}, caller: caller};
         do {
+            copyRequestHeaders(ctx, request);
             check emitPayload(ctx, request);
             // TODO: Unsupported Synapse mediator '<filter>' (from api.xml). Control-flow mediator not supported; the wrapper logic is not applied and nested mediators below need manual restructuring.
             // Original Synapse:

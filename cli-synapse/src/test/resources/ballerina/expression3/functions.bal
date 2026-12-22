@@ -16,6 +16,16 @@ function convert(Context ctx) returns error? {
     ctx.variables.xmlFromAny = check convertToXml(ctx.variables.strVar);
     ctx.variables.jsonFromAny = check convertToJson(ctx.variables.strVar);
     // TODO: unsupported Synapse scope in expression: '$query:q'
+
+    // TODO: unrecognized Synapse expression: 'concat('a', 'b')'
+
+    // TODO: unrecognized Synapse expression: 'json-eval($.id)'
+
+    // TODO: unrecognized Synapse expression: '${payload.id}'
+
+    // TODO: unrecognized Synapse expression: 'order/status'
+
+    // TODO: unrecognized Synapse expression: 'true'
 }
 
 function stringToInt(string v) returns int|error {
@@ -109,7 +119,9 @@ function respond(Context ctx) returns error? {
     http:Response response = new;
     response.setPayload(ctx.payload);
     foreach [string, string] [name, value] in ctx.headers.entries() {
-        response.setHeader(name, value);
+        if ["content-type", "content-length", "transfer-encoding", "connection", "keep-alive", "user-agent", "date", "server"].indexOf(name.toLowerAscii()) is () {
+            response.setHeader(name, value);
+        }
     }
     int? statusCode = ctx.statusCode;
     if statusCode is int {
@@ -128,5 +140,33 @@ function emitPayload(Context ctx, http:Request request) returns error? {
         ctx.payload = check request.getTextPayload();
     } else {
         ctx.payload = check request.getBinaryPayload();
+    }
+}
+
+function getHeader(Context ctx, string name) returns string? {
+    foreach [string, string] [key, value] in ctx.headers.entries() {
+        if key.equalsIgnoreCaseAscii(name) {
+            return value;
+        }
+    }
+    return ();
+}
+
+function setHeader(Context ctx, string name, string value) {
+    foreach string key in ctx.headers.keys() {
+        if key.equalsIgnoreCaseAscii(name) {
+            ctx.headers[key] = value;
+            return;
+        }
+    }
+    ctx.headers[name] = value;
+}
+
+function copyRequestHeaders(Context ctx, http:Request request) {
+    foreach string name in request.getHeaderNames() {
+        string|http:HeaderNotFoundError value = request.getHeader(name);
+        if value is string {
+            setHeader(ctx, name, value);
+        }
     }
 }

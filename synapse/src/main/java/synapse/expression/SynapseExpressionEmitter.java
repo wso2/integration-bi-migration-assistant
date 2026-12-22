@@ -26,10 +26,11 @@ import common.BallerinaModel.Expression.VariableReference;
 import common.BallerinaModel.Expression.XMLTemplate;
 import common.BallerinaModel.Import;
 import org.jetbrains.annotations.NotNull;
+import synapse.converter.bir.mediators.HeaderConverter;
 import synapse.expression.SynapseExpression.Literal;
 import synapse.expression.SynapseExpression.PropertyExpression;
 import synapse.expression.SynapseExpression.ScopeExpression;
-import synapse.expression.SynapseExpression.UnsupportedCall;
+import synapse.expression.SynapseExpression.UnsupportedExpression;
 import synapse.expression.SynapseExpression.XPathExpression;
 import synapse.model.SynapseType;
 
@@ -45,7 +46,7 @@ import java.util.Optional;
  * maps to
  * {@code ctx.variables} (a named property to {@code ctx.variables.<name>}),
  * transport to
- * {@code ctx.headers} (a header to {@code ctx.headers["<name>"]}), the
+ * {@code ctx.headers} (a header to the case-insensitive {@code getHeader(ctx, "<name>")}), the
  * {@code HTTP_SC} axis2 property
  * to {@code ctx.statusCode}, Axis2 properties used as XPath roots to
  * {@code ctx.axis2["<name>"]}, and the payload to {@code ctx.payload}. A trailing
@@ -72,7 +73,6 @@ public final class SynapseExpressionEmitter {
     private static final String CONTEXT_VAR = "ctx";
     private static final String VARIABLES_FIELD = "variables";
     private static final String PAYLOAD_FIELD = "payload";
-    private static final String HEADERS_FIELD = "headers";
     private static final String AXIS2_FIELD = "axis2";
     private static final String STATUS_CODE_FIELD = "statusCode";
     private static final String HTTP_STATUS_PROPERTY = "HTTP_SC";
@@ -125,8 +125,8 @@ public final class SynapseExpressionEmitter {
                     .map(val -> ExpressionEval.of(val))
                     .orElseGet(() -> ExpressionEval.unsupported(raw, "unsupported Synapse scope in expression"));
             case XPathExpression xpath -> resolveXPathExpression(xpath, raw);
-            case UnsupportedCall call ->
-                    ExpressionEval.unsupported(call.raw(), "unsupported get-property(...) call in expression");
+            case UnsupportedExpression unsupported ->
+                    ExpressionEval.unsupported(unsupported.raw(), "unrecognized Synapse expression");
         };
     }
 
@@ -181,7 +181,8 @@ public final class SynapseExpressionEmitter {
                 Optional.of(new FieldAccess(contextField(VARIABLES_FIELD), name));
             case "trp" ->
                 Optional.of(new BallerinaExpression(
-                        CONTEXT_VAR + "." + HEADERS_FIELD + "[\"" + name + "\"]"));
+                        HeaderConverter.GET_HEADER_FUNCTION + "(" + CONTEXT_VAR + ", "
+                                + HeaderConverter.toStringLiteral(name) + ")"));
             case "axis2" -> resolveAxis2Expression(name, isXPath);
             default -> Optional.empty();
         };

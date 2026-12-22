@@ -25,6 +25,7 @@ import common.BallerinaModel.TypeDesc;
 import common.BallerinaModel.TypeDesc.BuiltinType;
 import synapse.converter.ConversionContext;
 import synapse.converter.ResourceContext;
+import synapse.converter.bir.mediators.HeaderConverter;
 import synapse.model.Synapse.Api;
 import synapse.model.Synapse.SynapseNode;
 
@@ -47,9 +48,10 @@ public class APIConverter implements BIRConverter<ConversionContext> {
     private static final String ANY_METHOD = "'default";
     private static final String CALLER_PARAM = "caller";
     private static final String REQUEST_PARAM = "request";
+    private static final String RENAMED_REQUEST_PARAM = "httpRequest";
 
-    // Accessors whose HTTP method may carry a request body, so the generated resource takes an
-    // http:Request parameter. GET, HEAD and OPTIONS are excluded. default (any method) is included and
+    // Accessors whose HTTP method may carry a request body, so the generated resource reads the payload
+    // from its http:Request. GET, HEAD and OPTIONS are excluded. default (any method) is included and
     // matches the escaped keyword form emitted by ANY_METHOD.
     private static final Set<String> REQUEST_BODY_METHODS = Set.of("post", "put", "patch", "delete", "'default");
 
@@ -76,11 +78,16 @@ public class APIConverter implements BIRConverter<ConversionContext> {
         }
         parameters.add(new Parameter(CALLER_PARAM, new TypeDesc.BallerinaType("http:Caller")));
 
+        // Every resource reads the request, because $trp: expressions and respond see its headers in MI.
+        String requestParam = requestParamName(resource);
+        parameters.add(new Parameter(requestParam, new TypeDesc.BallerinaType("http:Request")));
         ResourceContext resourceContext = new ResourceContext(context);
         resourceContext.initContext();
+        resourceContext.statements().add(new Statement.BallerinaStatement(
+                HeaderConverter.COPY_REQUEST_HEADERS_FUNCTION + "(ctx, " + requestParam + ");"));
         if (REQUEST_BODY_METHODS.contains(method)) {
-            parameters.add(new Parameter(REQUEST_PARAM, new TypeDesc.BallerinaType("http:Request")));
-            resourceContext.statements().add(new Statement.BallerinaStatement("check emitPayload(ctx, request);"));
+            resourceContext.statements().add(new Statement.BallerinaStatement(
+                    "check emitPayload(ctx, " + requestParam + ");"));
         }
 
         if (resource.inSequence() != null) {
@@ -94,6 +101,13 @@ public class APIConverter implements BIRConverter<ConversionContext> {
         String path = resource.matchAnyPath() ? ANY_PATH : buildResourcePath(resource.path());
         return new Resource(method, path, parameters,
                 Optional.of(new TypeDesc.BallerinaType("error?")), resourceContext.statements());
+    }
+
+    // A query or path parameter may already be called request.
+    private static String requestParamName(synapse.model.Synapse.Resource resource) {
+        boolean taken = resource.queryParams().contains(REQUEST_PARAM)
+                || resource.path().contains("{" + REQUEST_PARAM + "}");
+        return taken ? RENAMED_REQUEST_PARAM : REQUEST_PARAM;
     }
 
     private static String buildResourcePath(String synapsePath) {

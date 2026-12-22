@@ -33,8 +33,8 @@ import static org.testng.Assert.assertTrue;
  * Verifies that Synapse expressions parse and emit to the expected Ballerina:
  * literals emit directly,
  * scope/property references resolve against {@code ctx}, XPath is delegated to
- * {@code xmldata:transform}, and unmapped constructs degrade to a best-effort
- * placeholder + warning.
+ * {@code xmldata:transform}, and unrecognized expressions degrade to a placeholder
+ * and a warning instead of a string literal.
  */
 public class SynapseExpressionTest {
 
@@ -55,26 +55,15 @@ public class SynapseExpressionTest {
                 // parsesLiteralKindFromContent).
                 // { "\"hello\"", "\"hello\"", false },
                 { "'hello'", "\"hello\"", false },
-                { "hello", "\"hello\"", false },
                 { "23", "23", false },
                 { "-4", "-4", false },
                 { "9999999999", "9999999999", false },
                 { "2.5", "2.5", false },
-                { "true", "true", false },
-                { "false", "false", false },
-                { "$foo", "\"$foo\"", false },
-                // JSON literal (valid Ballerina mapping) and OM (XML element) literal.
-                { "{\"name\": \"Alex\"}", "{\"name\": \"Alex\"}", false },
-                { "[1, 2, 3]", "[1, 2, 3]", false },
-                { "<foo>bar</foo>", "\"<foo>bar</foo>\"", false },
-                { "<xml-element/>", "\"<xml-element/>\"", false },
-                // ScopeExpression: a whole scope.
-                { "$ctx", "\"$ctx\"", false },
+                // ScopeExpression: the payload is the only whole scope with a mapping.
                 { "$body", "ctx.payload", false },
-                { "$trp", "\"$trp\"", false },
                 // PropertyExpression: a named value within a scope.
                 { "$ctx:prop1", "ctx.variables.prop1", false },
-                { "$trp:Host", "ctx.headers[\"Host\"]", false },
+                { "$trp:Host", "getHeader(ctx, \"Host\")", false },
                 { "$axis2:HTTP_SC", "ctx.statusCode", false },
                 // XPathExpression: an XPath over a property.
                 { "$ctx:prop1//name",
@@ -83,7 +72,7 @@ public class SynapseExpressionTest {
                 { "//items", "check xmldata:transform(check convertToXml(ctx.payload), `//items`, string)", true },
                 { "$body//items", "check xmldata:transform(check convertToXml(ctx.payload), `//items`, string)", true },
                 { "$trp:Host//x",
-                        "check xmldata:transform(check convertToXml(ctx.headers[\"Host\"]), `//x`, string)", true },
+                        "check xmldata:transform(check convertToXml(getHeader(ctx, \"Host\")), `//x`, string)", true },
                 { "$axis2:HTTP_SC//x",
                         "check xmldata:transform(check convertToXml(ctx.axis2[\"HTTP_SC\"]), `//x`, string)", true },
         };
@@ -138,6 +127,22 @@ public class SynapseExpressionTest {
         };
     }
 
+    @Test(dataProvider = "literalValueCases")
+    public void emitsLiteralValue(String value, String expectedValue) {
+        SynapseExpression parsed = SynapseExpressionParser.parse(value, true, Set.of());
+        assertEquals(SynapseExpressionEmitter.emit(parsed, value).value().toString(), expectedValue);
+    }
+
+    @DataProvider
+    public Object[][] literalValueCases() {
+        return new Object[][] {
+                { "true", "true" },
+                { "{\"name\": \"Alex\"}", "{\"name\": \"Alex\"}" },
+                { "[1, 2, 3]", "[1, 2, 3]" },
+                { "<foo>bar</foo>", "\"<foo>bar</foo>\"" },
+        };
+    }
+
     @Test(dataProvider = "unsupportedCases")
     public void unsupportedDegradesToPlaceholder(String expression) {
         ExpressionEval result = emit(expression);
@@ -151,6 +156,26 @@ public class SynapseExpressionTest {
         return new Object[][] {
                 { "$query:q" }, // scope with no ctx target
                 { "get-property('axis2', 'HTTP_SC')" }, // two-argument explicit-scope form is unsupported
+                // An unquoted word is a relative XPath, not a string.
+                { "hello" },
+                { "order/id" },
+                { "$foo" },
+                { "$ctx" },
+                { "$trp" },
+                { "concat('a', 'b')" },
+                { "json-eval($.id)" },
+                { "${payload.id}" },
+                { "{\"name\": \"Alex\"}" },
+                { "[1, 2, 3]" },
+                { "<foo>bar</foo>" },
+                // In XPath a bare true is a child-element path; only true() is the boolean.
+                { "true" },
+                { "false" },
+                // Not a single string literal or an XPath 1.0 number.
+                { "'a' = 'b'" },
+                { "+4" },
+                { "1e5" },
+                { "$ctx:a = 'x'" },
         };
     }
 

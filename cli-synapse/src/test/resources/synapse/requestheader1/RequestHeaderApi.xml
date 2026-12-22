@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api xmlns="http://ws.apache.org/ns/synapse" name="RequestHeaderApi" context="/reqheader">
+    <resource methods="GET" uri-template="/echo">
+        <inSequence>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="POST" uri-template="/echopost">
+        <inSequence>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/echojson">
+        <inSequence>
+            <payloadFactory media-type="json">
+                <format>{"case":"echojson"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/read">
+        <inSequence>
+            <property name="copy" scope="default" type="STRING" expression="$trp:X-In"/>
+            <header name="X-Copy" scope="transport" expression="$ctx:copy"/>
+            <header name="X-Lower" scope="transport" expression="$trp:x-in"/>
+            <payloadFactory media-type="json">
+                <format>{"case":"read"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/setcase">
+        <inSequence>
+            <header name="X-A" scope="transport" value="first"/>
+            <header name="x-a" scope="transport" value="second"/>
+            <property name="X-P" scope="transport" value="first"/>
+            <property name="x-p" scope="transport" value="second"/>
+            <payloadFactory media-type="json">
+                <format>{"case":"setcase"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/overwritereq">
+        <inSequence>
+            <header name="x-in" scope="transport" value="replaced"/>
+            <payloadFactory media-type="json">
+                <format>{"case":"overwritereq"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/ctype">
+        <inSequence>
+            <header name="Content-Type" scope="transport" value="text/plain"/>
+            <payloadFactory media-type="json">
+                <format>{"case":"ctype"}</format>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/ctypeafter">
+        <inSequence>
+            <payloadFactory media-type="json">
+                <format>{"case":"ctypeafter"}</format>
+            </payloadFactory>
+            <header name="Content-Type" scope="transport" value="text/plain"/>
+            <respond/>
+        </inSequence>
+    </resource>
+    <resource methods="GET" uri-template="/item/{request}">
+        <inSequence>
+            <header name="X-Copy" scope="transport" expression="$trp:X-In"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>
