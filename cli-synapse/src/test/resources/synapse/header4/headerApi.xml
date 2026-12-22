@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/clash" name="ClashApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="GET" uri-template="/">
+        <inSequence>
+            <header name="X-Temp" scope="transport" value="temp"/>
+            <sequence key="removeHeader"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>
