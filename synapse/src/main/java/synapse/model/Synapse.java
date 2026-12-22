@@ -157,6 +157,18 @@ public record Synapse() {
         }
     }
 
+    // <header name="..." scope="default|transport" value="..." expression="..." action="set|remove">
+    //     <inline-xml/>? </header>
+    // -> sets or removes a transport (HTTP) header, or a SOAP header in the default scope. value wins over
+    //    expression when both are given. rawXml is the serialized element, kept for the to-do/report.
+    public record Header(Kind kind, String name, String scope, Optional<String> value, Optional<String> expression,
+                         boolean remove, String rawXml) implements SynapseNode {
+        public Header(String name, String scope, Optional<String> value, Optional<String> expression,
+                      boolean remove, String rawXml) {
+            this(Kind.HEADER, name, scope, value, expression, remove, rawXml);
+        }
+    }
+
     // An unsupported mediator captured verbatim so it can be surfaced as a to-do rather than silently
     // dropped. rawXml is the serialized Synapse element; children holds any nested mediators recognised
     // inside a control-flow wrapper (e.g. a <filter>'s <then>/<else>) so they can still be converted.
@@ -216,6 +228,7 @@ public record Synapse() {
         PAYLOAD_FACTORY,
         RESPOND,
         PROPERTY,
+        HEADER,
         SEQUENCE_MEDIATOR,
         CLASS_MEDIATOR,
         UNSUPPORTED_MEDIATOR,

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/soap" name="SoapHeaderApi" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/">
+        <inSequence>
+            <header xmlns:ns="urn:example" name="ns:Auth" value="token"/>
+            <header name="Action" scope="default" action="remove"/>
+            <header>
+                <ns:Trace xmlns:ns="urn:example">on</ns:Trace>
+            </header>
+            <header scope="transport">
+                <x/>
+            </header>
+            <header name="" scope="transport" value="noName"/>
+            <header name="X-Kept" scope="transport" value="kept"/>
+            <header name="X-Unknown" scope="transport" expression="get-property('notDefined')"/>
+            <respond/>
+        </inSequence>
+    </resource>
+</api>

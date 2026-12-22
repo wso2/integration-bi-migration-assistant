@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sequence name="setHeaders" xmlns="http://ws.apache.org/ns/synapse">
+    <header name="X-From-Sequence" scope="transport" value="seq"/>
+    <header name="X-Request-Id" scope="transport" action="remove"/>
+</sequence>

@@ -54,7 +54,7 @@ public class SequenceMediatorConverter implements BIRConverter<ScopeContext> {
             context.ensureContextAvailable();
             args.add(new Expression.VariableReference("ctx"));
         }
-        Expression call = new Expression.FunctionCall(sequenceMediator.key(), args);
+        Expression call = new Expression.FunctionCall(metadata.functionName(), args);
         context.statements().add(new Statement.CallStatement(new Expression.Check(call)));
         if (metadata.containsRespond()) {
             context.markResponded();
