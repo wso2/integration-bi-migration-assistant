@@ -1,4 +1,5 @@
 public type Vars record {|
+    json sourceApi?;
     json _dwOutput_?;
 |};
 
@@ -18,7 +19,7 @@ public function sampleFlow(Context ctx) {
 
 public function _dwMethod(Context ctx) returns json|error => let json payload = check ctx.payload.cloneWithType(), json[] array = check (check payload.ChangeLog.ModTypes.QuantityDetail).cloneWithType() in (array.map(element => {
         "entity": secure_xref_orderFiltering_entityApiName,
-        "value": ((secure_xref_orderFiltering_entityApiName.toString() + "|" + check vars.sourceApi.toString() + "|" + (element ?: "").toString()).toLowerAscii()),
+        "value": ((secure_xref_orderFiltering_entityApiName.toString() + "|" + ctx.vars?.sourceApi.toString() + "|" + (element ?: "").toString()).toLowerAscii()),
         "domain": secure_xref_orderFiltering_domianNameOrder,
         "defaultValue": true
     }));

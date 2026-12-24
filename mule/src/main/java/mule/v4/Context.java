@@ -206,12 +206,26 @@ public class Context extends ContextBase {
                 logger.logSevere("Error while parsing %s".formatted(xmlFile));
             }
         }
+        addGlobalPropertyConfigurables();
         loadApiSpecs();
         checkApiContracts();
         createApiTypeGenerators();
         // The HTTP sources set the ID, and they are converted before the flows of other files that read it
         if (!projectCtx.usesCorrelationId) {
             projectCtx.usesCorrelationId = readsCorrelationId();
+        }
+    }
+
+    // Before any file is converted, so a property read in another file uses the declared default value
+    private void addGlobalPropertyConfigurables() {
+        // codeGen skips a file that failed to parse, so its declarations would be lost
+        for (File xmlFile : xmlFiles.stream().filter(parseResults::containsKey).toList()) {
+            currentFileCtx = fileContexts.get(xmlFile);
+            assert currentFileCtx != null : "We should have created file ctx when we parse the file";
+            for (GlobalProperty globalProperty : currentFileCtx.configs.globalProperties) {
+                ConversionUtils.addConfigVarEntry(this, ConversionUtils.toConfigVarName(globalProperty.name()),
+                        globalProperty.value());
+            }
         }
     }
 
@@ -338,9 +352,19 @@ public class Context extends ContextBase {
                                 parseResult.subFlows());
                     } catch (Exception e) {
                         logger.logSevere("Unrecoverable error while generating code for %s".formatted(xmlFile));
-                        return null;
+                        return configurablesOnlyDocument(balFileName);
                     }
                 }).filter(Objects::nonNull).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    // Other files read the configurables this file declared, since each one is declared by a single file
+    private BallerinaModel.TextDocument configurablesOnlyDocument(String balFileName) {
+        if (currentFileCtx.configurables.isEmpty()) {
+            return null;
+        }
+        return mule.v4.MuleToBalConverter.createTextDocument(balFileName + ".bal", List.of(), List.of(),
+                new ArrayList<>(currentFileCtx.configurables.values()), List.of(), List.of(), List.of(), List.of(),
+                List.of());
     }
 
     private boolean hasHttpListener(ParseResult parseResult) {
@@ -421,6 +445,7 @@ public class Context extends ContextBase {
         public final Counters counters = new Counters();
 
         public final LinkedHashMap<String, String> vars = new LinkedHashMap<>();
+        private final Set<String> readOnlyVars = new HashSet<>();
         public final LinkedHashMap<String, String> attributes = new LinkedHashMap<>();
         public final HashMap<String, String> vmQueueNameToBalFuncMap = new LinkedHashMap<>();
         public final Map<String, BallerinaModel.Expression.VariableReference> jmsConnectionConfig = new HashMap<>();
@@ -449,8 +474,14 @@ public class Context extends ContextBase {
         public final List<MuleModel.ApiAutodiscovery> apiAutodiscoveries = new ArrayList<>();
         // defaultResponseTimeout of the <configuration> element, which applies to the requests of all files
         public Optional<String> defaultResponseTimeout = Optional.empty();
+        // Configurable holding the working directory of each file:config, keyed by config name; distinct config names
+        // can normalize to the same configurable name, so each config gets its own
+        public final Map<String, String> fileWorkingDirConfigNames = new HashMap<>();
         // Whether the converted code reads or sends the event's correlation ID; known before any code is converted
         public boolean usesCorrelationId = false;
+        // Whether the converted code reads the whole vars container, which needs the Context vars field even when no
+        // named variable is declared
+        public boolean readsVarsContainer = false;
         List<HashMap<String, HTTPListenerConfig>> httpListenerConfigMaps = new ArrayList<>();
         List<HashMap<String, HTTPRequestConfig>> httpRequestConfigMaps = new ArrayList<>();
         List<HashMap<String, DbConfig>> dbConfigMaps = new ArrayList<>();
@@ -462,6 +493,43 @@ public class Context extends ContextBase {
         public final HashMap<String, ModuleVar> configurableVars = new LinkedHashMap<>();
         List<HashMap<String, ModuleTypeDef>> typeDefMaps = new ArrayList<>();
         List<HashMap<String, BallerinaModel.Function>> functionMaps = new ArrayList<>();
+
+        /**
+         * Declares a Mule variable that the converted code reads. Until some code writes it, the field it gets in the
+         * Vars record is {@code json}, which fits both the contexts that read a value and the field accesses of nested
+         * selectors.
+         *
+         * @param varName Ballerina name of the variable
+         */
+        public void declareVarRead(String varName) {
+            if (vars.putIfAbsent(varName, Constants.READ_ONLY_VAR_TYPE) == null) {
+                readOnlyVars.add(varName);
+            }
+        }
+
+        /**
+         * Declares a Mule variable that the converted code writes, keeping the type of an earlier write, but replacing
+         * the type of a variable so far only read, so that the field type does not depend on the conversion order.
+         *
+         * @param varName Ballerina name of the variable
+         * @param type    Ballerina type of the written value
+         */
+        public void declareVarWrite(String varName, String type) {
+            if (readOnlyVars.remove(varName) || !vars.containsKey(varName)) {
+                vars.put(varName, type);
+            }
+        }
+
+        /**
+         * Declares a Mule variable that the converted code writes, replacing the type of any earlier write.
+         *
+         * @param varName Ballerina name of the variable
+         * @param type    Ballerina type of the written value
+         */
+        public void redeclareVarWrite(String varName, String type) {
+            readOnlyVars.remove(varName);
+            vars.put(varName, type);
+        }
 
         public void addJavaDependency(MuleToBalConverter.JavaDependencies dependencies) {
             javaDependencies.add(dependencies);
@@ -608,8 +676,15 @@ public class Context extends ContextBase {
 
     public void addConfigurableVar(String varName, ModuleVar var) {
         assert varName.equals(var.name());
-        this.currentFileCtx.configurables.put(varName, var);
-        this.projectCtx.configurableVars.put(varName, var);
+        // The files of a project share one module, so only the first file to declare a configurable keeps it
+        ModuleVar declaredVar = this.projectCtx.configurableVars.putIfAbsent(varName, var);
+        if (declaredVar == null) {
+            this.currentFileCtx.configurables.put(varName, var);
+        } else if (!declaredVar.equals(var)) {
+            logger.logWarn("Configurable '%s' is already declared as %s, so %s is ignored".formatted(varName,
+                    declaredVar.expr().map(Object::toString).orElse("?"),
+                    var.expr().map(Object::toString).orElse("?")));
+        }
     }
 
     @Override

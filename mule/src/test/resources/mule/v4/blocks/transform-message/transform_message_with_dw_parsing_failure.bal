@@ -1,5 +1,5 @@
 public type Vars record {|
-    any _dwOutput_?;
+    anydata _dwOutput_?;
 |};
 
 public type Context record {|

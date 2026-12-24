@@ -17,7 +17,6 @@
  */
 package mule.v4;
 
-import common.BallerinaModel.Statement.BallerinaStatement;
 import common.BallerinaModel.TypeDesc.RecordTypeDesc;
 import common.BallerinaModel.TypeDesc.RecordTypeDesc.RecordField;
 import common.CodeGenerator;
@@ -45,6 +44,7 @@ import mule.v4.model.MuleModel.PubSubMessageListener;
 import mule.v4.model.MuleModel.Scheduler;
 import org.jetbrains.annotations.NotNull;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,6 +58,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -92,6 +94,7 @@ import static mule.v4.ConversionUtils.getAttrValInt;
 import static mule.v4.ConversionUtils.getBallerinaAbsolutePath;
 import static mule.v4.ConversionUtils.getBallerinaResourcePath;
 import static mule.v4.ConversionUtils.insertLeadingSlash;
+import static mule.v4.converter.MuleConfigConverter.alwaysFails;
 import static mule.v4.converter.MuleConfigConverter.convertErrorHandlerRecords;
 import static mule.v4.converter.MuleConfigConverter.convertHttpResponseBody;
 import static mule.v4.converter.MuleConfigConverter.convertHttpResponseHeaderMap;
@@ -107,7 +110,6 @@ import static mule.v4.model.MuleModel.ErrorHandler;
 import static mule.v4.model.MuleModel.FileConfig;
 import static mule.v4.model.MuleModel.FileListener;
 import static mule.v4.model.MuleModel.Flow;
-import static mule.v4.model.MuleModel.GlobalProperty;
 import static mule.v4.model.MuleModel.HTTPListenerConfig;
 import static mule.v4.model.MuleModel.HttpListener;
 import static mule.v4.model.MuleModel.HttpResponse;
@@ -124,6 +126,8 @@ public class MuleToBalConverter {
             Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF);
     private static final String RESPONSE_REF_EXPR = "(" + RESPONSE_EXPR + ")";
     private static final String STATUS_CODE_VAR = "statusCode";
+    private static final Pattern PROPERTY_PLACEHOLDER = Pattern.compile("^\\$\\{([^{}]+)}$");
+    private static final BigDecimal DEFAULT_SCHEDULER_FREQUENCY_SECONDS = BigDecimal.valueOf(60);
     private static final Parameter REQUEST_CONTEXT_PARAM = new Parameter(Constants.REQUEST_CONTEXT_REF,
             typeFrom(Constants.HTTP_REQUEST_CONTEXT_TYPE));
 
@@ -193,11 +197,16 @@ public class MuleToBalConverter {
             genBalFuncForGlobalErrorHandler(ctx, errorHandler, functions);
             functions.addAll(ctx.currentFileCtx.balConstructs.functions); // TODO: this is a hack.
         }
+        // Converting a global error handler may register a common helper, such as toJsonPayload
+        functions.addAll(ctx.currentFileCtx.balConstructs.commonFunctions.values());
 
         // Add global HTTP listeners from configs
         for (HTTPListenerConfig httpListenerConfig : ctx.currentFileCtx.configs.httpListenerConfigs.values()) {
             listeners.add(new Listener.HTTPListener(convertToBalIdentifier(httpListenerConfig.name()),
-                    getAttrValInt(ctx, httpListenerConfig.port()), httpListenerConfig.host()));
+                    exprFrom(getAttrValInt(ctx, httpListenerConfig.port())),
+                    httpListenerConfig.host().isEmpty() || httpListenerConfig.host().equals("0.0.0.0")
+                            ? Optional.empty()
+                            : Optional.of(exprFrom(getAttrVal(ctx, httpListenerConfig.host())))));
         }
 
         // Add module vars
@@ -260,17 +269,20 @@ public class MuleToBalConverter {
             typeDefs = ctx.currentFileCtx.balConstructs.typeDefs.values().stream().toList();
         }
 
-        for (GlobalProperty globalProperty : ctx.currentFileCtx.configs.globalProperties) {
-            String configVarName = globalProperty.name().replace('.', '_');
-            ConversionUtils.addConfigVarEntry(ctx, configVarName, globalProperty.value());
-        }
-
         ArrayList<ModuleVar> orderedModuleVars = new ArrayList<>(
                 ctx.getCurrentFileConfigurableVars());
         orderedModuleVars.addAll(moduleVars);
         return createTextDocument(balFileName + ".bal", new ArrayList<>(ctx.currentFileCtx.balConstructs.imports),
                 typeDefs, orderedModuleVars, listeners, normalizeServices, classDefs, functions.stream().toList(),
                 comments);
+    }
+
+    private static List<Statement> booleanPathParamChecks(Context ctx, SpecResourceSignature signature) {
+        return signature.booleanPathParams().stream()
+                .<Statement>map(name -> stmtFrom(
+                        "if %s !is \"true\"|\"false\" {\n    return error %s(\"APIKIT:BAD_REQUEST\");\n}".formatted(
+                                name, ConversionUtils.declareErrorType(ctx, "APIKIT:BAD_REQUEST"))))
+                .toList();
     }
 
     private static void genApiKitSource(Context ctx, Flow flow, ApiKitConfig apiKit, Collection<Service> services,
@@ -321,6 +333,7 @@ public class MuleToBalConverter {
                         : "%s: %s, ".formatted(Constants.PAYLOAD_REF, payloadRef))
                 .orElse("");
         List<Statement> bodyStmts = new ArrayList<>();
+        specSignature.ifPresent(signature -> bodyStmts.addAll(booleanPathParamChecks(ctx, signature)));
         bodyStmts.add(stmtFrom("Context %s = {%s%s: %s%s};".formatted(Constants.CONTEXT_REFERENCE, payloadField,
                 Constants.ATTRIBUTES_REF, getAttributesInitValue(ctx, uriParamsInit),
                 requestCorrelationIdField(ctx, sharesCorrelationId))));
@@ -671,6 +684,16 @@ public class MuleToBalConverter {
         services.add(service);
     }
 
+    private static String uniqueWorkingDirConfigName(Context ctx, String configRef) {
+        // Config.toml cannot set a configurable whose name needs escaping, e.g. file\-configWorkingDir
+        String baseName = escapeIdentifier(configRef + "WorkingDir");
+        String name = baseName;
+        for (int suffix = 2; ctx.projectCtx.configurableVarExists(convertToBalIdentifier(name)); suffix++) {
+            name = baseName + "_" + suffix;
+        }
+        return name;
+    }
+
     private static void genFileListenerSource(Context ctx, Flow flow, FileListener fileListener,
                                               Collection<Service> services, List<Listener> listeners) {
         ctx.inServiceGen = true;
@@ -686,8 +709,11 @@ public class MuleToBalConverter {
             ctx.logger.logSevere("failed to find the file config: " + fileListener.configRef());
         }
 
-        String workingDirVar = convertToBalIdentifier(fileListener.configRef() + "WorkingDir");
-        ConversionUtils.addConfigVarEntry(ctx, workingDirVar, fileConfig != null ? fileConfig.workingDir() : null);
+        String workingDirConfigName = ctx.projectCtx.fileWorkingDirConfigNames.computeIfAbsent(
+                fileListener.configRef(), configRef -> uniqueWorkingDirConfigName(ctx, configRef));
+        ConversionUtils.addConfigVarEntry(ctx, workingDirConfigName,
+                fileConfig != null ? fileConfig.workingDir() : null);
+        String workingDirVar = convertToBalIdentifier(workingDirConfigName);
 
         String listenerName = convertToBalIdentifier(fileListener.configRef());
 
@@ -751,7 +777,7 @@ public class MuleToBalConverter {
     }
 
     private static String getFileNamePattern(FileListener fileListener) {
-        return ConversionUtils.convertGlobToRegex(fileListener.matcher().filenamePattern());
+        return ConversionUtils.convertGlobToRegex(fileListener.matcher().filenamePattern()).replace("\\", "\\\\");
     }
 
     private static @NotNull List<String> fileListenerTodoComments(FileListener fileListener) {
@@ -840,33 +866,56 @@ public class MuleToBalConverter {
         ClassDef classDef = genBalJobClass(ctx, jobClassName, flow.flowBlocks());
         classDefs.add(classDef);
 
-        List<Statement> stmts = new ArrayList<>(2);
+        List<Statement> stmts = new ArrayList<>();
+        BigDecimal secondsPerUnit = secondsPerTimeUnit(scheduler.timeUnit()).orElseGet(() -> {
+            stmts.add(new Statement.Comment("TODO: unsupported timeUnit '%s', assuming SECONDS"
+                    .formatted(scheduler.timeUnit())));
+            return BigDecimal.ONE;
+        });
         if (!scheduler.startDelay().isEmpty()) {
             ctx.currentFileCtx.balConstructs.imports.add(new Import(Constants.ORG_BALLERINA, Constants.MODULE_RUNTIME));
-            double startDelayInSeconds = convertToSeconds(scheduler.startDelay(), scheduler.timeUnit());
-            BallerinaStatement stmt = stmtFrom("runtime:sleep(%s);".formatted(startDelayInSeconds));
-            stmts.add(stmt);
+            stmts.add(stmtFrom("runtime:sleep(%s);".formatted(
+                    toSecondsExpr(ctx, scheduler.startDelay(), secondsPerUnit, BigDecimal.ZERO, "startDelay", stmts))));
         }
-
-        // Convert time unit to seconds for Ballerina's task:IntervalTimer
-        double intervalInSeconds = convertToSeconds(scheduler.frequency(), scheduler.timeUnit());
-        BallerinaStatement stmt = stmtFrom("task:JobId id = check task:scheduleJobRecurByFrequency(new %s(), %s);"
-                .formatted(jobClassName, intervalInSeconds));
-        stmts.add(stmt);
-        Function mainFunc = Function.publicFunction("main", List.of(), typeFrom("error?"), stmts);
-        functions.add(mainFunc);
+        stmts.add(stmtFrom("task:JobId id = check task:scheduleJobRecurByFrequency(new %s(), %s);".formatted(
+                jobClassName, toSecondsExpr(ctx, scheduler.frequency(), secondsPerUnit,
+                        DEFAULT_SCHEDULER_FREQUENCY_SECONDS, "frequency", stmts))));
+        functions.add(Function.publicFunction("main", List.of(), typeFrom("error?"), stmts));
     }
 
-    private static double convertToSeconds(String frequency, String timeUnit) {
-        double freq = Double.parseDouble(frequency);
-        return switch (timeUnit.toLowerCase()) {
-            case "milliseconds", "millis" -> freq / 1000.0;
-            case "seconds", "s" -> freq;
-            case "minutes", "mins", "m" -> freq * 60.0;
-            case "hours", "h" -> freq * 3600.0;
-            case "days", "d" -> freq * 86400.0;
-            default -> freq; // Default to seconds if unknown
-        };
+    private static Optional<BigDecimal> secondsPerTimeUnit(String timeUnit) {
+        return Optional.ofNullable(switch (timeUnit.toLowerCase()) {
+            case "milliseconds", "millis" -> new BigDecimal("0.001");
+            case "seconds", "s" -> BigDecimal.ONE;
+            case "minutes", "mins", "m" -> BigDecimal.valueOf(60);
+            case "hours", "h" -> BigDecimal.valueOf(3600);
+            case "days", "d" -> BigDecimal.valueOf(86400);
+            default -> null;
+        });
+    }
+
+    private static String toSecondsExpr(Context ctx, String value, BigDecimal secondsPerUnit,
+                                        BigDecimal fallbackSeconds, String attributeName, List<Statement> stmts) {
+        Matcher placeholder = PROPERTY_PLACEHOLDER.matcher(value);
+        if (placeholder.matches()) {
+            String seconds = "(check decimal:fromString(%s))".formatted(
+                    ConversionUtils.processPropertyName(ctx, placeholder.group(1)));
+            return secondsPerUnit.compareTo(BigDecimal.ONE) == 0
+                    ? seconds
+                    : "%s * %sd".formatted(seconds, secondsPerUnit.toPlainString());
+        }
+        try {
+            return toDecimalLiteral(new BigDecimal(value.trim()).multiply(secondsPerUnit));
+        } catch (NumberFormatException e) {
+            stmts.add(new Statement.Comment("TODO: unsupported scheduler %s '%s', using %s seconds"
+                    .formatted(attributeName, value, toDecimalLiteral(fallbackSeconds))));
+            return toDecimalLiteral(fallbackSeconds);
+        }
+    }
+
+    private static String toDecimalLiteral(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return (stripped.scale() > 0 ? stripped : stripped.setScale(1)).toPlainString();
     }
 
     private static ClassDef genBalJobClass(Context ctx, String jobName, List<MuleRecord> flowBlocks) {
@@ -1024,15 +1073,19 @@ public class MuleToBalConverter {
                 Constants.ATTRIBUTES_REF, Constants.HTTP_RESPONSE_REF, interceptedResponse,
                 sharedCorrelationIdField(ctx))));
         errorHandler.ifPresent(handler -> body.addAll(convertErrorHandler(ctx, handler)));
-        httpErrorResponse.flatMap(HttpResponse::body)
-                .ifPresent(bodyScript -> body.addAll(convertHttpResponseBody(ctx, bodyScript)));
-        body.add(setPayloadIfSet());
-        httpErrorResponse.ifPresent(response -> {
-            body.addAll(convertHttpResponseHeaders(ctx, response.headers(), interceptedResponse));
-            body.addAll(convertHttpResponseStatusCode(ctx, response.statusCode(), interceptedResponse));
-        });
-        body.add(stmtFrom("return <%s>%s.%s;".formatted(HTTP_RESPONSE_TYPE,
-                Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF)));
+        // A handler that always fails returns its error from the interceptor, so the response is never built
+        if (errorHandler.filter(handler -> handler.ref().isEmpty() && alwaysFails(handler.errorHandlers()))
+                .isEmpty()) {
+            httpErrorResponse.flatMap(HttpResponse::body)
+                    .ifPresent(bodyScript -> body.addAll(convertHttpResponseBody(ctx, bodyScript)));
+            body.add(setPayloadIfSet());
+            httpErrorResponse.ifPresent(response -> {
+                body.addAll(convertHttpResponseHeaders(ctx, response.headers(), interceptedResponse));
+                body.addAll(convertHttpResponseStatusCode(ctx, response.statusCode(), interceptedResponse));
+            });
+            body.add(stmtFrom("return <%s>%s.%s;".formatted(HTTP_RESPONSE_TYPE,
+                    Constants.ATTRIBUTES_FIELD_ACCESS, Constants.HTTP_RESPONSE_REF)));
+        }
 
         List<Parameter> parameters = List.of(
                 new Parameter("requestContext", typeFrom("http:RequestContext")),
@@ -1069,7 +1122,7 @@ public class MuleToBalConverter {
         List<RecordField> contextRecFields = new ArrayList<>();
         contextRecFields.add(new RecordField(Constants.PAYLOAD_REF, BAL_ANYDATA_TYPE, exprFrom("()")));
 
-        if (!ctx.projectCtx.vars.isEmpty()) {
+        if (!ctx.projectCtx.vars.isEmpty() || ctx.projectCtx.readsVarsContainer) {
             contextRecFields.add(new RecordField(Constants.VARS_REF, typeFrom(Constants.VARS_TYPE),
                     exprFrom("{}")));
             List<RecordField> varRecFields = new ArrayList<>();
@@ -1283,12 +1336,15 @@ public class MuleToBalConverter {
                 continue;
             }
             SpecResourceSignature.of(operation, loaded.spec().types(), Optional.empty(),
-                    ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> resources.put(
-                    operation, new Resource(operation.method(), withPrefix(resourcePrefix, signature.resourcePath()),
-                            signature.parameters(), Optional.of(Constants.BAL_ERROR_TYPE),
-                            List.of(stmtFrom(("\n// No flow implements this operation of the API spec\n"
-                                    + "return error %s(\"APIKIT:NOT_IMPLEMENTED\");").formatted(
-                                    ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED")))))));
+                    ctx.projectCtx.apiTypeGenerators.get(configName), Set.of()).ifPresent(signature -> {
+                List<Statement> body = new ArrayList<>(booleanPathParamChecks(ctx, signature));
+                body.add(stmtFrom(("\n// No flow implements this operation of the API spec\n"
+                        + "return error %s(\"APIKIT:NOT_IMPLEMENTED\");").formatted(
+                        ConversionUtils.declareErrorType(ctx, "APIKIT:NOT_IMPLEMENTED"))));
+                resources.put(operation, new Resource(operation.method(),
+                        withPrefix(resourcePrefix, signature.resourcePath()), signature.parameters(),
+                        Optional.of(Constants.BAL_ERROR_TYPE), body));
+            });
         }
         return resources;
     }
