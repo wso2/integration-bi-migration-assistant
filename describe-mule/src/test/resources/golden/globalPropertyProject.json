@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "0.1",
+  "generator": {
+    "name": "mule-migration-assistant",
+    "version": "0.1.0-SNAPSHOT"
+  },
+  "project": {
+    "name": "globalPropertyProject",
+    "platform": "mule",
+    "platformVersion": "4.8.0"
+  },
+  "flows": [
+    {
+      "id": "f1",
+      "name": "getOrderFlow",
+      "kind": "flow",
+      "source": {
+        "file": "src/main/mule/orders.xml",
+        "element": "flow",
+        "position": "/mule/flow[1]"
+      },
+      "startsWhen": {
+        "kind": "httpRequest",
+        "connection": "HTTP_Listener_config",
+        "path": "/orders",
+        "source": {
+          "file": "src/main/mule/orders.xml",
+          "element": "http:listener",
+          "position": "/mule/flow[1]/http:listener[1]"
+        }
+      },
+      "steps": [
+        {
+          "id": "f1.1",
+          "type": "sendsTo",
+          "coverage": "described",
+          "level": 1,
+          "source": {
+            "file": "src/main/mule/orders.xml",
+            "element": "http:request",
+            "position": "/mule/flow[1]/http:request[1]"
+          },
+          "migration": {
+            "status": "converted"
+          },
+          "system": {
+            "connector": "http",
+            "connection": "HTTP_Request_configuration_order",
+            "operation": "get",
+            "target": "/orders"
+          }
+        }
+      ],
+      "ballerina": {
+        "construct": "resource",
+        "service": "/",
+        "method": "default",
+        "path": "orders",
+        "found": true
+      }
+    }
+  ],
+  "apis": [],
+  "connections": [
+    {
+      "name": "HTTP_Listener_config",
+      "connector": "http",
+      "element": "http:listener-config",
+      "understood": true
+    },
+    {
+      "name": "HTTP_Request_configuration_order",
+      "connector": "http",
+      "element": "http:request-config",
+      "understood": true
+    }
+  ],
+  "properties": [
+    {
+      "name": "anypoint.auth.client_id",
+      "secure": false
+    }
+  ],
+  "imports": [],
+  "coverage": {
+    "counts": {
+      "described": 2,
+      "hidden": 0,
+      "flagged": 0
+    },
+    "flagged": [],
+    "failedFiles": [],
+    "testFiles": [],
+    "linkUnknown": []
+  }
+}

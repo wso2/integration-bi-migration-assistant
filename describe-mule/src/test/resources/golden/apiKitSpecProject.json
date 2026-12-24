@@ -227,7 +227,7 @@
     },
     {
       "id": "f5",
-      "name": "delete:\\orders\\(orderId):orders-config",
+      "name": "get:\\flags\\(active):orders-config",
       "kind": "flow",
       "source": {
         "file": "src/main/mule/flow.xml",
@@ -237,8 +237,8 @@
       "startsWhen": {
         "kind": "apiOperation",
         "api": "a1",
-        "method": "DELETE",
-        "path": "/orders/{orderId}"
+        "method": "GET",
+        "path": "/flags/{active}"
       },
       "steps": [
         {
@@ -259,12 +259,50 @@
       "ballerina": {
         "construct": "resource",
         "service": "/",
-        "method": "delete",
+        "method": "get",
         "found": true
       }
     },
     {
       "id": "f6",
+      "name": "delete:\\orders\\(orderId):orders-config",
+      "kind": "flow",
+      "source": {
+        "file": "src/main/mule/flow.xml",
+        "element": "flow",
+        "position": "/mule/flow[6]"
+      },
+      "startsWhen": {
+        "kind": "apiOperation",
+        "api": "a1",
+        "method": "DELETE",
+        "path": "/orders/{orderId}"
+      },
+      "steps": [
+        {
+          "id": "f6.1",
+          "type": "technical",
+          "coverage": "hidden",
+          "level": 2,
+          "source": {
+            "file": "src/main/mule/flow.xml",
+            "element": "logger",
+            "position": "/mule/flow[6]/logger[1]"
+          },
+          "migration": {
+            "status": "converted"
+          }
+        }
+      ],
+      "ballerina": {
+        "construct": "resource",
+        "service": "/",
+        "method": "delete",
+        "found": true
+      }
+    },
+    {
+      "id": "f7",
       "name": "orders-main",
       "kind": "flow",
       "source": {
@@ -284,7 +322,7 @@
       },
       "steps": [
         {
-          "id": "f6.1",
+          "id": "f7.1",
           "type": "technical",
           "coverage": "hidden",
           "level": 2,
@@ -298,7 +336,7 @@
           }
         },
         {
-          "id": "f6.2",
+          "id": "f7.2",
           "type": "technical",
           "coverage": "hidden",
           "level": 2,
@@ -314,14 +352,14 @@
       ],
       "onError": [
         {
-          "id": "f6.e1",
+          "id": "f7.e1",
           "handling": "continue",
           "errorTypes": [
             "APIKIT:BAD_REQUEST"
           ],
           "steps": [
             {
-              "id": "f6.e1.1",
+              "id": "f7.e1.1",
               "type": "converts",
               "coverage": "described",
               "level": 1,
@@ -342,7 +380,7 @@
               }
             },
             {
-              "id": "f6.e1.2",
+              "id": "f7.e1.2",
               "type": "technical",
               "coverage": "hidden",
               "level": 2,
@@ -366,14 +404,14 @@
           }
         },
         {
-          "id": "f6.e2",
+          "id": "f7.e2",
           "handling": "continue",
           "errorTypes": [
             "APIKIT:NOT_FOUND"
           ],
           "steps": [
             {
-              "id": "f6.e2.1",
+              "id": "f7.e2.1",
               "type": "converts",
               "coverage": "described",
               "level": 1,
@@ -394,7 +432,7 @@
               }
             },
             {
-              "id": "f6.e2.2",
+              "id": "f7.e2.2",
               "type": "technical",
               "coverage": "hidden",
               "level": 2,
@@ -418,14 +456,14 @@
           }
         },
         {
-          "id": "f6.e3",
+          "id": "f7.e3",
           "handling": "continue",
           "errorTypes": [
             "APIKIT:NOT_IMPLEMENTED"
           ],
           "steps": [
             {
-              "id": "f6.e3.1",
+              "id": "f7.e3.1",
               "type": "converts",
               "coverage": "described",
               "level": 1,
@@ -446,7 +484,7 @@
               }
             },
             {
-              "id": "f6.e3.2",
+              "id": "f7.e3.2",
               "type": "technical",
               "coverage": "hidden",
               "level": 2,
@@ -514,9 +552,19 @@
           "flow": "f4"
         },
         {
+          "method": "GET",
+          "path": "/flags/{active}",
+          "flow": "f5"
+        },
+        {
+          "method": "DELETE",
+          "path": "/flags/{active}",
+          "flow": null
+        },
+        {
           "method": "DELETE",
           "path": "/orders/{orderId}",
-          "flow": "f5"
+          "flow": "f6"
         }
       ],
       "policies": {
@@ -570,7 +618,7 @@
   "coverage": {
     "counts": {
       "described": 8,
-      "hidden": 13,
+      "hidden": 14,
       "flagged": 0
     },
     "flagged": [],
