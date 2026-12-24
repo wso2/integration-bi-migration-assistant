@@ -1,5 +1,6 @@
 import ballerina/http;
 import ballerina/log;
+import ballerina/time;
 import ballerinax/java.jms;
 
 public type Attributes record {|
@@ -38,13 +39,13 @@ service / on http\-listener\-config {
         jms:MapMessage jmsMessage0 = {
             content: {
                 "apiEndpoint": "POST /orders",
-                "processedAt": now()
+                "processedAt": time:utcToString(time:utcNow())
             }
         };
         check self.producer0->send(jmsMessage0);
 
         // set payload
-        string payload0 = "{\"status\": \"Order received and queued\"}";
+        json payload0 = {"status": "Order received and queued"};
         ctx.payload = payload0;
 
         (<http:Response>ctx.attributes.response).setPayload(ctx.payload);

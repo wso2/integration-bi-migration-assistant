@@ -5,8 +5,8 @@ public listener http:Listener http\-listener\-config = new (8080);
 
 // TODO: In Mule, API Manager enforced policies on this API, and this service does not enforce them:
 //   - API 18291872 in API Manager (api-gateway:autodiscovery); check its policies there
-//   - client-id-enforcement trait of the API spec, on 1 of 5 operations
-//   - basic security scheme of the API spec, on 5 of 5 operations
+//   - client-id-enforcement trait of the API spec, on 1 of 7 operations
+//   - basic security scheme of the API spec, on 7 of 7 operations
 // Put an API gateway in front of this service, or add the checks, for example in an http:RequestInterceptor.
 service http:InterceptableService / on http\-listener\-config {
     function init() returns error? {
@@ -25,12 +25,20 @@ service http:InterceptableService / on http\-listener\-config {
         return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
     }
 
-    resource function get api/orders/[string orderId](boolean? expand, @http:Header MarketId marketId, @http:Header {name: "x-correlation-id"} string? xCorrelationId, http:Request request) returns http:Response|error {
+    resource function delete api/flags/[string active](http:Request request) returns error {
+        if active !is "true"|"false" {
+            return error APIKIT__BAD_REQUEST("APIKIT:BAD_REQUEST");
+        }
+        // No flow implements this operation of the API spec
+        return error APIKIT__NOT_IMPLEMENTED("APIKIT:NOT_IMPLEMENTED");
+    }
+
+    resource function get api/orders/[string orderId](("true"|"false")? expand, @http:Header MarketId marketId, @http:Header {name: "x-correlation-id"} string? xCorrelationId, http:Request request) returns http:Response|error {
         Context ctx = {attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Fetching order ${ctx.attributes.uriParams.get("orderId").toString()}`);
 
         // set payload
-        string payload4 = "{\"orderId\": \"1\", \"status\": \"NEW\", \"quantity\": 2, \"addresses\": [{\"street\": \"Main\"}], \"priority\": true}";
+        json payload4 = {"orderId": "1", "status": "NEW", "quantity": 2, "addresses": [{"street": "Main"}], "priority": true};
         ctx.payload = payload4;
 
         http:Response response = <http:Response>ctx.attributes.response;
@@ -92,6 +100,28 @@ service http:InterceptableService / on http\-listener\-config {
         Context ctx = {payload, attributes: {request, response: new, uriParams: {orderId}}};
         log:printInfo(string `Adding note ${ctx.payload.toString()}`);
         ctx.vars.httpStatus = "201";
+
+        http:Response response = <http:Response>ctx.attributes.response;
+        response.setPayload(ctx.payload);
+
+        // http response headers
+        anydata responseHeaderValues = ctx.vars?.outboundHeaders ?: {};
+        map<string> responseHeaders = check responseHeaderValues.cloneWithType();
+        foreach [string, string] [headerName, headerValue] in responseHeaders.entries() {
+            response.setHeader(headerName, headerValue);
+        }
+
+        // http response status code
+        response.statusCode = check int:fromString((ctx.vars?.httpStatus ?: 200).toString());
+        return response;
+    }
+
+    resource function get api/flags/[string active](http:Request request) returns http:Response|error {
+        if active !is "true"|"false" {
+            return error APIKIT__BAD_REQUEST("APIKIT:BAD_REQUEST");
+        }
+        Context ctx = {attributes: {request, response: new, uriParams: {active}}};
+        log:printInfo(string `Flag ${ctx.attributes.uriParams.get("active").toString()}`);
 
         http:Response response = <http:Response>ctx.attributes.response;
         response.setPayload(ctx.payload);
