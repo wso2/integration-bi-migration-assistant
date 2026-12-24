@@ -289,8 +289,12 @@ public class MuleConfigConverter {
         }
         Set<String> balTypes = new LinkedHashSet<>();
         for (String type : types) {
-            balTypes.add(ConversionUtils.declareErrorType(ctx, type));
-            balTypes.addAll(BAL_HTTP_ERRORS_BY_MULE_TYPE.getOrDefault(type, List.of()));
+            List<String> balHttpErrors = BAL_HTTP_ERRORS_BY_MULE_TYPE.getOrDefault(type, List.of());
+            // raise-error cannot use the HTTP namespace, so only the HTTP module raises these
+            if (!type.startsWith("HTTP:") || balHttpErrors.isEmpty()) {
+                balTypes.add(ConversionUtils.declareErrorType(ctx, type));
+            }
+            balTypes.addAll(balHttpErrors);
         }
         if (balTypes.stream().anyMatch(type -> type.startsWith("http:"))) {
             ctx.addImport(Constants.HTTP_MODULE_IMPORT);

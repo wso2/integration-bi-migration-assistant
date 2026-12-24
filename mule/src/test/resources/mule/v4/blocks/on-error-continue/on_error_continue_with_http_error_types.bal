@@ -11,10 +11,6 @@ public type Context record {|
     string correlationId = uuid:createType4AsString();
 |};
 
-public type HTTP__CONNECTIVITY distinct error;
-
-public type HTTP__TIMEOUT distinct error;
-
 public type HTTP__NOT_FOUND distinct error;
 
 public function demoFlow(Context ctx) {
@@ -26,12 +22,12 @@ public function demoFlow(Context ctx) {
         ctx.payload = check clientResult0.getJsonPayload();
     } on fail error err {
         // TODO: if conditions may require some manual adjustments
-        if err is HTTP__CONNECTIVITY|http:ClientConnectorError|http:SslError {
+        if err is http:ClientConnectorError|http:SslError {
 
             // on-error-continue
 
             ctx.vars.httpStatus = "503";
-        } else if err is HTTP__TIMEOUT|http:IdleTimeoutError {
+        } else if err is http:IdleTimeoutError {
             // on-error-continue
             ctx.vars.httpStatus = "504";
         } else if err is HTTP__NOT_FOUND {
