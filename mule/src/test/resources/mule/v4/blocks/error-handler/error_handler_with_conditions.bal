@@ -61,5 +61,7 @@ public function my_error_handler(Context ctx, error err) {
         log:printError("Trace: " + err.stackTrace().toString());
 
         log:printInfo("xxx: last error catch");
+    } else {
+        panic err;
     }
 }
