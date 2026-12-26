@@ -572,6 +572,23 @@
         "traits": [
           "client-id-enforcement"
         ]
+      },
+      "migration": {
+        "status": "partlyConverted",
+        "reasons": [
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: API ${api.id} in API Manager (api-gateway:autodiscovery); check its policies there"
+          },
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: client-id-enforcement trait of the API spec, on 1 of 7 operations"
+          },
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: basic security scheme of the API spec, on 7 of 7 operations"
+          }
+        ]
       }
     }
   ],

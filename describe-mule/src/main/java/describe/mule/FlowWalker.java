@@ -384,7 +384,7 @@ final class FlowWalker {
             return Optional.empty();
         }
         described++;
-        return Optional.of(trigger);
+        return Optional.of(trigger.withNotes(linker.sourceNotes(flow.name(), record)));
     }
 
     // An APIkit operation flow has no trigger element: it starts when a request for its route reaches the router.

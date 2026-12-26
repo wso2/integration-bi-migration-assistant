@@ -187,7 +187,8 @@ public class DescriptionWriterTest {
     private static Flow fileFlow() {
         Schedule poll = Schedule.fixedFrequency("${poll.frequency}", Optional.of("SECONDS"), Optional.empty());
         Trigger trigger = Trigger.newFile(Optional.empty(), "file-config", "${input.dir}", Optional.of(poll),
-                src("file:listener", "/mule/flow[3]/file:listener[1]"));
+                src("file:listener", "/mule/flow[3]/file:listener[1]")).withNotes(List.of(new MigrationReason(
+                        ReasonKind.TODO, "TODO: directory attribute not supported: ${input.dir}")));
         return new Flow("f4", "import", FlowKind.FLOW, src("flow", "/mule/flow[3]"), Optional.of(trigger),
                 List.of(), List.of(), Optional.empty());
     }
@@ -213,7 +214,10 @@ public class DescriptionWriterTest {
                 new ApiOperation("POST", "/orders", Optional.empty(), Optional.empty(), Optional.empty()));
         return new Api("a1", "api-config", new ApiSpecRef("src/main/resources/api/orders.raml",
                 Optional.of("Orders API"), Optional.of("v1")), operations,
-                Optional.of(new ApiPolicies(Optional.of("${api.id}"), List.of("client-id-enforcement"))));
+                Optional.of(new ApiPolicies(Optional.of("${api.id}"), List.of("client-id-enforcement"))),
+                Optional.of(new Migration(MigrationStatus.PARTLY_CONVERTED, List.of(new MigrationReason(
+                        ReasonKind.TODO, "Not enforced by the migrated service: client-id-enforcement trait of the "
+                        + "API spec, on 1 of 2 operations")))));
     }
 
     private static Coverage coverage() {

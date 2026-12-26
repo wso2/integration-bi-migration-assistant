@@ -402,6 +402,15 @@
           "file": "src/main/mule/orders.xml",
           "element": "file:listener",
           "position": "/mule/flow[3]/file:listener[1]"
+        },
+        "migration": {
+          "status": "partlyConverted",
+          "reasons": [
+            {
+              "kind": "todo",
+              "text": "TODO: directory attribute not supported: ${input.dir}"
+            }
+          ]
         }
       },
       "steps": []
@@ -477,6 +486,15 @@
         "autodiscovery": "${api.id}",
         "traits": [
           "client-id-enforcement"
+        ]
+      },
+      "migration": {
+        "status": "partlyConverted",
+        "reasons": [
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: client-id-enforcement trait of the API spec, on 1 of 2 operations"
+          }
         ]
       }
     }

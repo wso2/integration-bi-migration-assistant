@@ -96,6 +96,19 @@
           "element": "file:listener",
           "position": "/mule/flow[1]/file:listener[1]",
           "docName": "New manifest"
+        },
+        "migration": {
+          "status": "partlyConverted",
+          "reasons": [
+            {
+              "kind": "todo",
+              "text": "TODO: scheduling-strategy not supported (frequency: ${inbox.poll.frequency}, timeUnit: )"
+            },
+            {
+              "kind": "todo",
+              "text": "TODO: directory attribute not supported: manifests"
+            }
+          ]
         }
       },
       "steps": [
@@ -417,6 +430,19 @@
         "traits": [
           "paged",
           "client-id-required"
+        ]
+      },
+      "migration": {
+        "status": "partlyConverted",
+        "reasons": [
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: API ${api.id} in API Manager (api-gateway:autodiscovery); check its policies there"
+          },
+          {
+            "kind": "todo",
+            "text": "Not enforced by the migrated service: client-id-required trait of the API spec, on 1 of 3 operations"
+          }
         ]
       }
     }

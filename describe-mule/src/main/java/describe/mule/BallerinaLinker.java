@@ -17,14 +17,21 @@
  */
 package describe.mule;
 
+import common.BallerinaModel.BlockFunctionBody;
 import common.BallerinaModel.ClassDef;
+import common.BallerinaModel.Expression.FunctionCall;
 import common.BallerinaModel.Function;
 import common.BallerinaModel.Remote;
 import common.BallerinaModel.Resource;
 import common.BallerinaModel.Service;
+import common.BallerinaModel.Statement;
+import common.BallerinaModel.Statement.CallStatement;
+import common.BallerinaModel.Statement.IfElseStatement;
 import common.BallerinaModel.TextDocument;
 import describe.model.DescriptionModel.BallerinaLink;
 import describe.model.DescriptionModel.Construct;
+import describe.model.DescriptionModel.MigrationReason;
+import describe.model.DescriptionModel.ReasonKind;
 import mule.common.apispec.ApiKitFlowName;
 import mule.v4.Context;
 import mule.v4.model.MuleModel;
@@ -55,6 +62,7 @@ import static mule.v4.ConversionUtils.convertToBalIdentifier;
 final class BallerinaLinker {
 
     private static final String JOB_CLASS_NAME = "Job";
+    private static final String MANUAL_WORK_MARKER = "TODO";
 
     private final Context ctx;
     private final Set<String> functionNames = new HashSet<>();
@@ -114,36 +122,105 @@ final class BallerinaLinker {
     // genAnypointMqSource: a service attached as "<config-ref>" to the listener named after the config-ref, with a
     // remote onMessage. Two MQ flows with the same config-ref cannot be told apart by these names.
     private BallerinaLink anypointMqService(AnypointMqSubscriber subscriber) {
-        String serviceName = "\"" + escapeIdentifier(subscriber.configRef()) + "\"";
+        return new BallerinaLink(Construct.REMOTE_METHOD, Optional.of("onMessage"),
+                Optional.of(anypointMqServiceName(subscriber)), Optional.empty(), Optional.empty(),
+                findAnypointMqService(subscriber).isPresent());
+    }
+
+    private Optional<Service> findAnypointMqService(AnypointMqSubscriber subscriber) {
         String listenerName = convertToBalIdentifier(subscriber.configRef());
-        boolean found = false;
         for (Service service : services) {
-            if (service.basePath().equals(serviceName) && service.listenerRefs().contains(listenerName)
-                    && hasOnMessage(service)) {
-                found = true;
+            if (service.basePath().equals(anypointMqServiceName(subscriber))
+                    && service.listenerRefs().contains(listenerName) && hasOnMessage(service)) {
+                return Optional.of(service);
             }
         }
-        return new BallerinaLink(Construct.REMOTE_METHOD, Optional.of("onMessage"), Optional.of(serviceName),
-                Optional.empty(), Optional.empty(), found);
+        return Optional.empty();
+    }
+
+    private static String anypointMqServiceName(AnypointMqSubscriber subscriber) {
+        return "\"" + escapeIdentifier(subscriber.configRef()) + "\"";
     }
 
     // genPubSubSource: a service with no base path on the listener escapeIdentifier(config-ref), with a remote
     // onMessage. Two Pub/Sub flows with the same config-ref cannot be told apart by these names.
     private BallerinaLink pubSubService(PubSubMessageListener listener) {
+        return new BallerinaLink(Construct.REMOTE_METHOD, Optional.of("onMessage"), Optional.empty(),
+                Optional.empty(), Optional.empty(), findPubSubService(listener).isPresent());
+    }
+
+    private Optional<Service> findPubSubService(PubSubMessageListener listener) {
         String listenerName = escapeIdentifier(listener.configRef());
-        boolean found = false;
         for (Service service : services) {
             if (service.listenerRefs().contains(listenerName) && hasOnMessage(service)) {
-                found = true;
+                return Optional.of(service);
             }
         }
-        return new BallerinaLink(Construct.REMOTE_METHOD, Optional.of("onMessage"), Optional.empty(),
-                Optional.empty(), Optional.empty(), found);
+        return Optional.empty();
     }
 
     private static boolean hasOnMessage(Service service) {
         for (Remote remote : service.remoteFunctions()) {
             if (remote.function().functionName().equals("onMessage")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The converter's notes on the service it made for this flow's source (genFileListenerSource,
+    // genAnypointMqSource, genPubSubSource): one note for each comment line that starts with the manual work marker.
+    // The converter merges services that share a listener and a base path and keeps one comment, so two such flows
+    // cannot be told apart. HTTP services are left out for that reason; ApiDescriber states the API policies.
+    List<MigrationReason> sourceNotes(String flowName, MuleRecord source) {
+        Optional<Service> service = Optional.empty();
+        if (source instanceof FileListener listener) {
+            service = findFileService(listener, convertToBalIdentifier(flowName));
+        } else if (source instanceof AnypointMqSubscriber subscriber) {
+            service = findAnypointMqService(subscriber);
+        } else if (source instanceof PubSubMessageListener listener) {
+            service = findPubSubService(listener);
+        }
+        List<MigrationReason> notes = new ArrayList<>();
+        if (service.isPresent() && service.get().comment().isPresent()) {
+            for (String line : service.get().comment().get().comment().split("\n")) {
+                if (line.strip().startsWith(MANUAL_WORK_MARKER)) {
+                    notes.add(new MigrationReason(ReasonKind.TODO, line.strip()));
+                }
+            }
+        }
+        return notes;
+    }
+
+    // genFileListenerSource: a service on the listener convertToBalIdentifier(config-ref) whose remote functions call
+    // the flow's function. Two flows can read the same file config, so the call tells their services apart.
+    private Optional<Service> findFileService(FileListener listener, String flowFunction) {
+        String listenerName = convertToBalIdentifier(listener.configRef());
+        for (Service service : services) {
+            if (service.listenerRefs().contains(listenerName) && callsFunction(service, flowFunction)) {
+                return Optional.of(service);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean callsFunction(Service service, String functionName) {
+        for (Remote remote : service.remoteFunctions()) {
+            if (remote.function().body() instanceof BlockFunctionBody body && calls(body.statements(), functionName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The flow call is a statement of its own, or the body of the file name check
+    private static boolean calls(List<Statement> statements, String functionName) {
+        for (Statement statement : statements) {
+            if (statement instanceof CallStatement call && call.callExpr() instanceof FunctionCall functionCall
+                    && functionCall.functionName().equals(functionName)) {
+                return true;
+            }
+            if (statement instanceof IfElseStatement ifElse && calls(ifElse.ifBody(), functionName)) {
                 return true;
             }
         }

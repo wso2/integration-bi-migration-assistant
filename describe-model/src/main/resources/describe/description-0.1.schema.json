@@ -111,7 +111,7 @@
     },
 
     "trigger": {
-      "description": "The 'starts when' of a flow. It lives on the flow, because an APIkit operation has no trigger element of its own.",
+      "description": "The 'starts when' of a flow. It lives on the flow, because an APIkit operation has no trigger element of its own. migration is present only when the converter left notes on the code it made for the entry point, such as a setting it could not carry over.",
       "type": "object",
       "required": ["kind"],
       "additionalProperties": false,
@@ -127,7 +127,8 @@
         "destination": { "type": "string" },
         "directory": { "type": "string" },
         "poll": { "$ref": "#/$defs/schedule" },
-        "schedule": { "$ref": "#/$defs/schedule" }
+        "schedule": { "$ref": "#/$defs/schedule" },
+        "migration": { "$ref": "#/$defs/migration" }
       },
       "allOf": [
         { "if": { "properties": { "kind": { "const": "apiOperation" } } }, "then": { "required": ["api", "method", "path"] } },
@@ -408,6 +409,10 @@
             "autodiscovery": { "type": "string" },
             "traits": { "type": "array", "items": { "$ref": "#/$defs/text" } }
           }
+        },
+        "migration": {
+          "description": "Present only when the old platform's gateway enforced policies on this API: the migrated service does not enforce them.",
+          "$ref": "#/$defs/migration"
         }
       }
     },

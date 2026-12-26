@@ -142,15 +142,18 @@ public final class DescriptionModel {
     }
 
     // The "starts when" of a flow. It is not a step, because an APIkit operation has no trigger element of its own.
-    // Create it with the factory method for its kind; each one fills only the fields of that kind.
+    // Create it with the factory method for its kind; each one fills only the fields of that kind. migration is
+    // present only when the converter left notes on the code it made for the entry point (see withNotes).
     public record Trigger(TriggerKind kind, Optional<String> name, Optional<String> api, Optional<String> method,
                           Optional<String> connector, Optional<String> connection, Optional<String> destination,
                           Optional<String> directory, Optional<String> path, Optional<Schedule> poll,
-                          Optional<Schedule> schedule, Optional<SourceRef> source) {
+                          Optional<Schedule> schedule, Optional<SourceRef> source, Optional<Migration> migration) {
         public Trigger {
             assert kind != null && name != null && api != null && method != null && connector != null;
             assert connection != null && destination != null && directory != null && path != null;
-            assert poll != null && schedule != null && source != null;
+            assert poll != null && schedule != null && source != null && migration != null;
+            assert migration.isEmpty() || migration.get().status() != MigrationStatus.CONVERTED
+                    : "an entry point keeps a migration only for its notes";
             boolean isApi = kind == TriggerKind.API_OPERATION;
             assert api.isPresent() == isApi && method.isPresent() == isApi;
             assert api.isEmpty() || API_ID.matcher(api.get()).matches() : "bad api id: " + api;
@@ -168,36 +171,45 @@ public final class DescriptionModel {
             assert schedule.isPresent() == (kind == TriggerKind.SCHEDULE);
         }
 
+        // The converter's notes, such as a setting it could not carry over, make the entry point partly converted
+        public Trigger withNotes(List<MigrationReason> notes) {
+            if (notes.isEmpty()) {
+                return this;
+            }
+            return new Trigger(kind, name, api, method, connector, connection, destination, directory, path, poll,
+                    schedule, source, Optional.of(new Migration(MigrationStatus.PARTLY_CONVERTED, notes)));
+        }
+
         public static Trigger apiOperation(String api, String method, String path) {
             return new Trigger(TriggerKind.API_OPERATION, Optional.empty(), Optional.of(api), Optional.of(method),
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(path),
-                    Optional.empty(), Optional.empty(), Optional.empty());
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         public static Trigger httpRequest(Optional<String> name, String connection, String path, SourceRef source) {
             return new Trigger(TriggerKind.HTTP_REQUEST, name, Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.of(connection), Optional.empty(), Optional.empty(), Optional.of(path), Optional.empty(),
-                    Optional.empty(), Optional.of(source));
+                    Optional.empty(), Optional.of(source), Optional.empty());
         }
 
         public static Trigger queueMessage(Optional<String> name, String connector, String connection,
                                            String destination, SourceRef source) {
             return new Trigger(TriggerKind.QUEUE_MESSAGE, name, Optional.empty(), Optional.empty(),
                     Optional.of(connector), Optional.of(connection), Optional.of(destination), Optional.empty(),
-                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(source));
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(source), Optional.empty());
         }
 
         public static Trigger newFile(Optional<String> name, String connection, String directory,
                                       Optional<Schedule> poll, SourceRef source) {
             return new Trigger(TriggerKind.NEW_FILE, name, Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.of(connection), Optional.empty(), Optional.of(directory), Optional.empty(), poll,
-                    Optional.empty(), Optional.of(source));
+                    Optional.empty(), Optional.of(source), Optional.empty());
         }
 
         public static Trigger onSchedule(Optional<String> name, Schedule schedule, SourceRef source) {
             return new Trigger(TriggerKind.SCHEDULE, name, Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                    Optional.of(schedule), Optional.of(source));
+                    Optional.of(schedule), Optional.of(source), Optional.empty());
         }
     }
 
@@ -470,11 +482,15 @@ public final class DescriptionModel {
         }
     }
 
+    // migration is present only when the old platform's gateway enforced policies on this API: the migrated service
+    // does not enforce them
     public record Api(String id, String config, ApiSpecRef spec, List<ApiOperation> operations,
-                      Optional<ApiPolicies> policies) {
+                      Optional<ApiPolicies> policies, Optional<Migration> migration) {
         public Api {
             assert id != null && API_ID.matcher(id).matches() : "bad api id: " + id;
-            assert config != null && spec != null && policies != null;
+            assert config != null && spec != null && policies != null && migration != null;
+            assert migration.isEmpty() || migration.get().status() != MigrationStatus.CONVERTED
+                    : "an API keeps a migration only for its notes";
             operations = List.copyOf(operations);
         }
     }

@@ -21,6 +21,10 @@ import describe.model.DescriptionModel.Api;
 import describe.model.DescriptionModel.ApiOperation;
 import describe.model.DescriptionModel.ApiPolicies;
 import describe.model.DescriptionModel.ApiSpecRef;
+import describe.model.DescriptionModel.Migration;
+import describe.model.DescriptionModel.MigrationReason;
+import describe.model.DescriptionModel.MigrationStatus;
+import describe.model.DescriptionModel.ReasonKind;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
@@ -32,6 +36,7 @@ import mule.v4.Context;
 import mule.v4.model.MuleModel;
 import mule.v4.model.MuleModel.ApiAutodiscovery;
 import mule.v4.model.MuleModel.ApiKitRouter;
+import mule.v4.model.MuleModel.HttpListener;
 import mule.v4.model.MuleModel.MuleRecord;
 import mule.v4.model.ParseResult;
 import org.nipunaml.ramltoopenapi.RamlToOpenApiConverter;
@@ -102,10 +107,12 @@ final class ApiDescriber {
         routes.sort(Comparator.comparingInt(route -> flowNumber(flowIds, route)));
         List<ApiOperation> operations = new ArrayList<>();
         List<String> traits = new ArrayList<>();
+        List<String> specPolicies = List.of();
         ApiSpecRef specRef;
         if (ctx.projectCtx.apiSpecs.get(configName) instanceof ApiSpecResult.Loaded loaded) {
             ApiSpec spec = loaded.spec();
             specRef = new ApiSpecRef(loaded.location(), nonEmpty(spec.title()), spec.version());
+            specPolicies = mule.common.apispec.ApiPolicies.describe(spec);
             Map<String, OperationText> texts = operationTexts(projectDir, apiRef);
             // A flow serves the spec operation with its exact method and path, as genApiKitSource finds it
             Map<ApiSpec.Operation, String> flowsByOperation = new IdentityHashMap<>();
@@ -150,7 +157,22 @@ final class ApiDescriber {
         }
         Optional<ApiPolicies> policies = autodiscovery.isEmpty() && traits.isEmpty() ? Optional.empty()
                 : Optional.of(new ApiPolicies(autodiscovery, traits));
-        return new Api(apiId, configName, specRef, operations, policies);
+        // MuleToBalConverter.policyTodo: the HTTP service of the router flow does not enforce what API Manager
+        // enforced. The autodiscovery is named as written: the converter's own note holds its resolved value (rule 5).
+        List<MigrationReason> notes = new ArrayList<>();
+        if (routerFlow.flatMap(MuleModel.Flow::source).filter(HttpListener.class::isInstance).isPresent()) {
+            autodiscovery.ifPresent(id -> notes.add(policyNote(mule.common.apispec.ApiPolicies.autodiscovery(id))));
+            for (String policy : specPolicies) {
+                notes.add(policyNote(policy));
+            }
+        }
+        Optional<Migration> migration = notes.isEmpty() ? Optional.empty()
+                : Optional.of(new Migration(MigrationStatus.PARTLY_CONVERTED, notes));
+        return new Api(apiId, configName, specRef, operations, policies, migration);
+    }
+
+    private static MigrationReason policyNote(String policy) {
+        return new MigrationReason(ReasonKind.TODO, "Not enforced by the migrated service: " + policy);
     }
 
     // D7: the display name and description of each operation, keyed by method and path. The summary is not used:
