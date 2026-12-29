@@ -102,6 +102,8 @@ public class Context extends ContextBase {
     // Records compare by value: two identical loggers in different flows would share a HashMap entry
     private final Map<MuleRecord, SourceInfo> sources = new IdentityHashMap<>();
     private Optional<ConversionObserver> conversionObserver = Optional.empty();
+    // The http:Response the last http:request bound, which holds what Mule's attributes do after that request
+    public Optional<String> httpRequestResponseVar = Optional.empty();
 
     public Context(List<File> xmlFiles, List<File> yamlFiles, Path muleAppDir, MuleVersion muleVersion,
                    List<File> propertyFiles, String sourceName, boolean dryRun, boolean keepStructure,
@@ -455,6 +457,7 @@ public class Context extends ContextBase {
         this.serviceFields.clear();
         this.inServiceGen = false;
         this.attributesOrigin = AttributesOrigin.UNKNOWN;
+        this.httpRequestResponseVar = Optional.empty();
         this.messageProducers.clear();
     }
 

@@ -1,0 +1,32 @@
+import ballerina/http;
+import ballerina/uuid;
+
+public type Vars record {|
+    string httpStatus?;
+|};
+
+public type Context record {|
+    anydata payload = ();
+    Vars vars = {};
+    string correlationId = uuid:createType4AsString();
+|};
+
+public function demoFlow(Context ctx) {
+    do {
+
+        // http client request
+        http:Client http_request_config = check new ("localhost:8081");
+        http:Response clientResult0 = check http_request_config->/orders.get(headers = {"X-Correlation-ID": ctx.correlationId});
+        ctx.payload = check clientResult0.getJsonPayload();
+    } on fail error err {
+        // TODO: if conditions may require some manual adjustments
+        if err is http:ClientConnectorError|http:SslError {
+
+            // on-error-continue
+
+            ctx.vars.httpStatus = "503";
+        } else {
+            panic err;
+        }
+    }
+}
