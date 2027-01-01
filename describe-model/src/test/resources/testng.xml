@@ -21,6 +21,7 @@
         <classes>
             <class name="describe.SchemaCasesTest"/>
             <class name="describe.DescriptionWriterTest"/>
+            <class name="describe.CopilotSkillTest"/>
         </classes>
     </test>
 </suite>
