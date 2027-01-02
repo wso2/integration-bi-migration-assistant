@@ -17,6 +17,7 @@
  */
 package mule.v4.reader;
 
+import common.XmlUtils;
 import mule.common.MuleXMLNavigator;
 import mule.common.MuleXMLNavigator.MuleElement;
 import mule.v4.Constants;
@@ -26,7 +27,6 @@ import mule.v4.model.MuleModel.DbConfig;
 import mule.v4.model.MuleModel.DbConnection;
 import mule.v4.model.MuleXMLTag;
 import mule.v4.model.ParseResult;
-import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
@@ -43,8 +43,6 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 import static common.BallerinaModel.Import;
@@ -156,14 +154,10 @@ public class MuleConfigReader {
         return new ParseResult(flows, subFlows);
     }
 
-    private static Element parseMuleXMLConfigurationFile(String uri) throws ParserConfigurationException, SAXException,
+    // Package-private so the XXE test can drive the parser directly.
+    static Element parseMuleXMLConfigurationFile(String uri) throws ParserConfigurationException, SAXException,
             IOException {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document document = builder.parse(uri);
-        document.getDocumentElement().normalize();
-        return document.getDocumentElement();
+        return XmlUtils.parse(uri);
     }
 
     public static void readGlobalConfigElement(Context ctx, MuleElement muleElement) {

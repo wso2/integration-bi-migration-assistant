@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import common.XmlUtils;
 import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.DiagnosticResult;
 import io.ballerina.projects.ModuleDescriptor;
@@ -13,7 +14,6 @@ import io.ballerina.projects.util.ProjectUtils;
 import io.ballerina.tools.diagnostics.Diagnostic;
 import io.ballerina.tools.diagnostics.DiagnosticInfo;
 import io.ballerina.tools.diagnostics.DiagnosticSeverity;
-import org.xml.sax.InputSource;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -21,7 +21,6 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.StringReader;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -41,8 +40,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 
 import static baltool.mirth.Constants.BALLERINA_TOML_FILE;
 import static baltool.mirth.Constants.CONTENT;
@@ -73,13 +70,9 @@ public class CodeGenerationUtils {
             String mirthChannelContent = Files.readString(mirthChannelFilePath, StandardCharsets.UTF_8);
 
             try {
-                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-
-                // Enable additional validation features here, if needed
-                DocumentBuilder builder = factory.newDocumentBuilder();
-
-                // Parse XML from string
-                builder.parse(new InputSource(new StringReader(mirthChannelContent)));
+                // Parse XML from string. The channel file is input from outside the migrator, so the parser must
+                // not resolve the entities or DTDs it declares.
+                XmlUtils.parseString(mirthChannelContent);
                 logger.printVerboseInfo(fileName, "XML validation: SUCCESS");
             } catch (Exception e) {
                 logger.printVerboseError(fileName, "XML validation: FAILED - " + e.getMessage());

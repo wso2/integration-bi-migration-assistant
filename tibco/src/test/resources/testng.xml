@@ -13,6 +13,8 @@
             <class name="tibco.util.PathMatcherTest"/>
             <class name="tibco.xslt.TibcoFunctionsTest"/>
             <class name="tibco.xslt.AnalysisResultTest"/>
+        
+            <class name="tibco.XxeProtectionTest"/>
         </classes>
     </test>
 </suite>

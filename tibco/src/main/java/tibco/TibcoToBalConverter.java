@@ -21,8 +21,8 @@ package tibco;
 import common.ConversionUtils;
 import common.LoggingUtils;
 import common.ProjectSummary;
+import common.XmlUtils;
 import org.jetbrains.annotations.NotNull;
-import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
@@ -59,8 +59,6 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 public class TibcoToBalConverter {
@@ -423,14 +421,7 @@ public class TibcoToBalConverter {
     public static Element parseXmlFile(String xmlFilePath)
             throws IOException, SAXException, ParserConfigurationException {
 
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document document = builder.parse(xmlFilePath);
-
-        document.getDocumentElement().normalize();
-
-        return document.getDocumentElement();
+        return XmlUtils.parse(xmlFilePath);
     }
 
     public static @NotNull Map<String, Object> migrateTIBCO(Map<String, Object> parameters) {
